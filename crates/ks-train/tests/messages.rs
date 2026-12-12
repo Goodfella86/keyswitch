@@ -214,8 +214,15 @@ fn the_tables_of_words_count_what_the_pools_hold() {
     gz_write(&members, b"{\"question\": 100}\n");
     let output = tool("alnum", &["--messages".as_ref(), sources.out.as_os_str(), "--out".as_ref(), table.as_os_str(), "--members".as_ref(), members.as_os_str()]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    let alnum: Value = serde_json::from_slice(&std::fs::read(&table).expect("a table")).expect("json");
-    assert!(alnum.get("latin").is_some() && alnum.get("cyrillic").is_some());
+    let alnum: BTreeMap<String, BTreeMap<String, i64>> = serde_json::from_slice(&std::fs::read(&table).expect("a table")).expect("json");
+    assert!(alnum.contains_key("latin") && alnum.contains_key("cyrillic"));
+    // Patterns are counted over every token, the ones too rare to be kept whole too: none outnumbers its tokens.
+    for (tokens, patterns) in [("latin", "latin_pattern"), ("cyrillic", "cyrillic_pattern")] {
+        let counted = &alnum[patterns];
+        assert!(!counted.is_empty(), "{patterns}");
+        assert!(counted.keys().all(|pattern| !pattern.chars().any(|c| c.is_ascii_digit())), "{patterns}");
+        assert!(counted.values().sum::<i64>() >= alnum[tokens].values().sum::<i64>(), "{patterns}");
+    }
     let bad_members = sources.folder.join("bad-members.jsonl.gz");
     gz_write(&bad_members, b"{}\n");
     let output = tool("alnum", &["--messages".as_ref(), sources.out.as_os_str(), "--out".as_ref(), table.as_os_str(), "--members".as_ref(), bad_members.as_os_str()]);
@@ -328,6 +335,14 @@ fn a_class_selects_its_messages() {
     // The class of the messages that open with such a token, which a capture types under a line of text: `ру в начале`
     // alone.
     let output = tool("select", &["--messages".as_ref(), common.as_os_str(), "--class".as_ref(), "common-opening".as_ref(), "--development-share".as_ref(), "0.0".as_ref(), "--out".as_ref(), out.as_os_str(), "--prefix".as_ref(), "opening".as_ref()]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    let said: SelectSummary = ks_text::json::loads(&output.stdout).expect("json");
+    assert_eq!((said.messages.train, said.messages.dev), (1, 0));
+    // A Russian unit on `б` or `ю` is of the letters-and-digits class: its last letter, a sign in the English layout, is
+    // set aside as the engine sets it aside, and what is left reads as letters and digits both ways.
+    let units = sources.folder.join("units.jsonl.gz");
+    gz_write(&units, "{\"qid\": 1, \"text\": \"нужен диск на 2тб тут\"}\n{\"qid\": 2, \"text\": \"просто слова тут\"}\n".as_bytes());
+    let output = tool("select", &["--messages".as_ref(), units.as_os_str(), "--class".as_ref(), "alnum-russian".as_ref(), "--development-share".as_ref(), "0.0".as_ref(), "--out".as_ref(), out.as_os_str(), "--prefix".as_ref(), "units".as_ref()]);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let said: SelectSummary = ks_text::json::loads(&output.stdout).expect("json");
     assert_eq!((said.messages.train, said.messages.dev), (1, 0));

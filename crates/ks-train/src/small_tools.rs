@@ -8,6 +8,7 @@ use crate::heads::HEAD_PREFIXES;
 use crate::physical::hex;
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use ks_context::constants::KEPT_FEATURE_PREFIX;
 use ks_context::context_model::ContextModel;
 use ks_lang::SpellChecker;
 use ks_lang::language_model::locale_fallbacks;
@@ -23,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const VERSION_HASH_CHARACTERS: usize = 12;
+/// The name `carry --refit` takes for the kept-neighbour question (KEPT_FEATURE_PREFIX).
+const KEPT_HEAD_NAME: &str = "kept";
 
 fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
@@ -37,7 +40,12 @@ pub fn carried(pair: &Value, refit: &[String]) -> Result<Value, String> {
     if refit.is_empty() {
         return Err("name a head to fit again".to_owned());
     }
-    let prefixes: Vec<&str> = refit.iter().map(|name| HEAD_PREFIXES.iter().find(|head| head.0 == name).map(|head| head.1).ok_or_else(|| format!("no head {name}"))).collect::<Result<_, _>>()?;
+    // The kept-neighbour question is no head of HEAD_PREFIXES, its budget is the kept-neighbour curriculum's, and a fit
+    // onto a base without its weights fits it again with that curriculum's frames.
+    let prefix_of = |name: &String| {
+        if name == KEPT_HEAD_NAME { Some(KEPT_FEATURE_PREFIX) } else { HEAD_PREFIXES.iter().find(|head| head.0 == name).map(|head| head.1) }
+    };
+    let prefixes: Vec<&str> = refit.iter().map(|name| prefix_of(name).ok_or_else(|| format!("no head {name}"))).collect::<Result<_, _>>()?;
     let weights = pair["weights"].as_object().ok_or("a pair without weights")?;
     if prefixes.iter().any(|prefix| !weights.keys().any(|name| name.starts_with(prefix))) {
         return Err("the pair has no weights for a head named to fit again".to_owned());

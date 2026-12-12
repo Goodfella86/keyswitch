@@ -11,7 +11,7 @@ use ks_config::config::SettingsStore;
 use ks_config::history::HistoryStore;
 use ks_context::constants::{UPPER_HEAD_MAX_LETTERS, UPPER_HEAD_MIN_LETTERS};
 use ks_context::context_action_features as features;
-use ks_context::context_model::{ContextEvidence, ContextModel, ContextPrediction, BeforeOrigin};
+use ks_context::context_model::{AfterOrigin, ContextAction, ContextEvidence, ContextModel, ContextPrediction, BeforeOrigin};
 use ks_context::input_context::InputContext;
 use ks_context::ContextPolicy;
 use ks_engine::engine::{EngineCore, EngineParts};
@@ -37,6 +37,10 @@ const CAPITALS_SLIP_MODE: &str = "slip_capitals";
 /// Signs a word of the message may carry at its ends, set aside when the slip modes read the word.
 const SLIP_EDGE_SIGNS: &str = ".,!?:;\"'()";
 const UNPROTECTED_MODE: &str = "unprotected";
+/// A person who types on as if the Russian layout were still on: the change to English is forgotten, as `forget_en`
+/// forgets it, and so is the change back. The engine converts the English word, the Russian word after it comes out in
+/// English letters, and the engine asks again about the word it converted, as it does in a person's typing.
+const BELIEVE_RU_MODE: &str = "believe_ru";
 const US_SIGNS_MODE: &str = "us_signs";
 const EDIT_MODE: &str = "insert";
 const US_ROWS: [&str; 3] = ["qwertyuiop[]", "asdfghjkl;'", "zxcvbnm,./"];
@@ -157,7 +161,7 @@ fn plan(tokens: &[&str], mode: &str, choice: u64) -> Option<(i64, Vec<Step>)> {
     }
     let options: Vec<i64> = match mode {
         "forget_ru" => transitions.iter().filter(|index| intended[**index] == 1).map(|index| (*index).to::<i64>()).collect(),
-        "forget_en" => transitions.iter().filter(|index| intended[**index] == 0).map(|index| (*index).to::<i64>()).collect(),
+        "forget_en" | BELIEVE_RU_MODE => transitions.iter().filter(|index| intended[**index] == 0).map(|index| (*index).to::<i64>()).collect(),
         "start_wrong" => vec![0],
         _ => vec![-1],
     };
@@ -165,12 +169,14 @@ fn plan(tokens: &[&str], mode: &str, choice: u64) -> Option<(i64, Vec<Step>)> {
         return None;
     }
     let forgotten = options[(choice % options.len().to::<u64>()).to::<usize>()];
+    // The change back to Russian after the forgotten one, which this person does not make either.
+    let back = transitions.iter().map(|index| index.to::<i64>()).find(|index| mode == BELIEVE_RU_MODE && *index > forgotten);
     let start = if mode == "start_wrong" { 1 - first } else { first };
     let steps = tokens
         .iter()
         .enumerate()
         .map(|(index, token)| {
-            let selected = (transitions.contains(&index) && index.to::<i64>() != forgotten).then_some(intended[index]);
+            let selected = (transitions.contains(&index) && index.to::<i64>() != forgotten && Some(index.to::<i64>()) != back).then_some(intended[index]);
             ((*token).to_owned(), intended[index], selected, false)
         })
         .collect();
@@ -332,6 +338,13 @@ impl Keys {
         let name = if pystr::isspace(&character) { "space".to_owned() } else { us.to_owned() };
         KeyEvent { pressed: true, keycode: self.serial, key_name: name, character, characters: vec![us.to_owned(), ru], group, state: if shift { SHIFT_MASK } else { 0 }, timestamp: i64::from(self.serial), ..KeyEvent::default() }
     }
+
+    /// The Return that sends a message, as the engine sees it: a deferred action, as the replay of a person's typing sends it.
+    fn enter(&mut self, group: i32) -> KeyEvent {
+        self.serial += 1;
+        let newline = "\n".to_owned();
+        KeyEvent { pressed: true, keycode: self.serial, key_name: "Return".to_owned(), character: newline.clone(), characters: vec![newline.clone(), newline], group, deferred: true, timestamp: i64::from(self.serial), ..KeyEvent::default() }
+    }
 }
 
 /// The keys that print each character in the Russian layout: `_state["ru_keys"]`.
@@ -351,7 +364,8 @@ fn keys_for(token: &str, group: i64, inverse: &HashMap<String, String>) -> Optio
     token.chars().map(|character| inverse.get(&character.to_string()).cloned()).collect()
 }
 
-/// A job: (index, text, mode, choice, the text above it).
+/// A job: (index, text, mode, choice, the text above it, whether Return sends the message after its last word, whether
+/// the first question about each token of the letters-and-digits head's class is answered `wait` while it is captured).
 #[derive(Clone)]
 pub struct Job {
     pub index: usize,
@@ -359,6 +373,8 @@ pub struct Job {
     pub mode: String,
     pub choice: u64,
     pub prefix: String,
+    pub enter: bool,
+    pub hold: bool,
 }
 
 #[derive(Default)]
@@ -366,35 +382,57 @@ struct Spy {
     typed: Vec<(String, i64, i64)>,
     rows: Vec<Value>,
     edit: bool,
+    /// The first question about a token of the letters-and-digits head's class is answered `wait` (`Job::hold`).
+    hold: bool,
     fields: Vec<&'static str>,
 }
 
+/// A cell of a captured row as the evidence holds it, written as JSON in one place.
+enum Cell<'a> {
+    Text(&'a str),
+    Group(i64),
+    Score(f64),
+    Flag(bool),
+}
+
+impl Cell<'_> {
+    fn value(&self) -> Value {
+        match *self {
+            Cell::Text(text) => json!(text),
+            Cell::Group(group) => json!(group),
+            Cell::Score(score) => json!(score),
+            Cell::Flag(flag) => json!(flag),
+        }
+    }
+}
+
 /// The evidence's columns a captured row may hold, by name: `fields_of` names only these.
-const EVIDENCE_COLUMNS: [(&str, fn(&ContextEvidence) -> Value); 17] = [
-    ("original", |item| json!(item.original)),
-    ("alternative", |item| json!(item.alternative)),
-    ("source_group", |item| json!(item.source_group)),
-    ("trigger", |item| json!(item.trigger)),
-    ("baseline_convert", |item| json!(item.baseline_convert)),
-    ("source_known", |item| json!(item.source_known)),
-    ("target_known", |item| json!(item.target_known)),
-    ("score_delta", |item| json!(item.score_delta)),
-    ("literal_tail", |item| json!(item.literal_tail)),
-    ("boundary_text", |item| json!(item.boundary_text)),
-    ("after_origin", |item| json!(item.after_origin.as_str())),
-    ("before_origin", |item| json!(item.before_origin.as_str())),
-    ("source_typo", |item| json!(item.source_typo)),
-    ("target_typo", |item| json!(item.target_typo)),
-    ("source_opening", |item| json!(item.source_opening)),
-    ("target_opening", |item| json!(item.target_opening)),
-    ("inside", |item| json!(item.inside)),
+const EVIDENCE_COLUMNS: [(&str, fn(&ContextEvidence) -> Cell<'_>); 18] = [
+    ("original", |item| Cell::Text(&item.original)),
+    ("alternative", |item| Cell::Text(&item.alternative)),
+    ("source_group", |item| Cell::Group(item.source_group)),
+    ("trigger", |item| Cell::Text(&item.trigger)),
+    ("baseline_convert", |item| Cell::Flag(item.baseline_convert)),
+    ("source_known", |item| Cell::Flag(item.source_known)),
+    ("target_known", |item| Cell::Flag(item.target_known)),
+    ("score_delta", |item| Cell::Score(item.score_delta)),
+    ("literal_tail", |item| Cell::Text(&item.literal_tail)),
+    ("boundary_text", |item| Cell::Text(&item.boundary_text)),
+    ("after_origin", |item| Cell::Text(item.after_origin.as_str())),
+    ("before_origin", |item| Cell::Text(item.before_origin.as_str())),
+    ("source_typo", |item| Cell::Flag(item.source_typo)),
+    ("target_typo", |item| Cell::Flag(item.target_typo)),
+    ("source_opening", |item| Cell::Flag(item.source_opening)),
+    ("target_opening", |item| Cell::Flag(item.target_opening)),
+    ("inside", |item| Cell::Flag(item.inside)),
+    ("revisit", |item| Cell::Flag(item.revisit)),
 ];
 
 fn captured_row(item: &ContextEvidence, label: &str, fields: &[&'static str]) -> Value {
     let mut row = Vec::new();
     for name in fields {
-        let (_, value) = EVIDENCE_COLUMNS.iter().find(|column| column.0 == *name).expect("a column of the evidence");
-        row.push(value(item));
+        let (_, cell) = EVIDENCE_COLUMNS.iter().find(|column| column.0 == *name).expect("a column of the evidence");
+        row.push(cell(item).value());
     }
     row.extend([json!(item.field.before), json!(item.field.after), json!(item.field.role.as_str()), json!(label)]);
     Value::Array(row)
@@ -444,6 +482,11 @@ fn policy_of(resources: &Arc<Resources>, shared: &ks_context::context_policy::Sh
             if let Some(converted) = hit {
                 let row = captured_row(item, if converted { "convert" } else { "keep" }, &state.fields);
                 state.rows.push(row);
+            }
+            // Held, a first question of the class waits, and the engine asks again once the next word is typed.
+            let first = item.after_origin == AfterOrigin::None && !item.revisit;
+            if state.hold && first && features::alnum_question(&item.original, &item.alternative, &item.field.before, &inner.tables).unwrap_or(false) {
+                return ContextPrediction { action: ContextAction::Wait, ..result };
             }
             result
         }));
@@ -495,6 +538,8 @@ struct Session {
     keys: Keys,
     clock: FakeClock,
     settings: Arc<SettingsStore>,
+    /// The text Return sent, once a message ends with it.
+    sent: Option<String>,
 }
 
 /// What one message typed in one mode came to: what failed comes back as text, as `safe_evaluate` keeps its kind.
@@ -548,7 +593,7 @@ impl Typist {
             platform_reader: None,
         });
         match made {
-            Ok(core) => Ok(Session { core, backend, keys: Keys { serial: EDITOR_REPLAY_FIRST_KEY_SERIAL }, clock, settings }),
+            Ok(core) => Ok(Session { core, backend, keys: Keys { serial: EDITOR_REPLAY_FIRST_KEY_SERIAL }, clock, settings, sent: None }),
             Err(error) => {
                 // The engine that was not made took the policy with it: the next message is typed on a new one.
                 self.policy = Some(policy_of(&self.resources, &self.shared, &self.model_path, &self.spy, self.capturing)?);
@@ -557,10 +602,11 @@ impl Typist {
         }
     }
 
+    /// The text of the message: what Return sent, or what the field holds.
     fn finish(&mut self, session: Session) -> String {
         self.policy = Some(session.core.context_policy);
         let _ = std::fs::remove_file(self.folder.join("history.jsonl"));
-        session.backend.text().iter().collect()
+        session.sent.unwrap_or_else(|| session.backend.text().iter().collect())
     }
 
     /// A key to the engine; a failure goes to its recovery and the typing goes on, as in the running program, whose worker
@@ -568,9 +614,24 @@ impl Typist {
     /// SNMP`, waited in its own layout with no reading to ask about, and the capture stopped on it.
     fn send(session: &mut Session, event: KeyEvent) {
         session.backend.type_key(&event);
+        Self::handle(session, event);
+    }
+
+    /// An event to the engine, a failure to its recovery.
+    fn handle(session: &mut Session, event: KeyEvent) {
         if let Err(error) = session.core.handle_inner(Arc::new(event)) {
             session.core.recover_from_error(&error);
         }
+    }
+
+    /// Return after the last word of a message: the engine decides the word at it and lets it through
+    /// (`complete_action`), and the field's text is what it sends, as when the replay sends a person's message.
+    fn send_enter(session: &mut Session) {
+        let action = session.keys.enter(session.backend.group());
+        session.backend.watch_enter(action.clone());
+        Self::handle(session, action.clone());
+        Self::handle(session, KeyEvent { pressed: false, ..action });
+        session.sent = session.backend.stop_watching_enter();
     }
 
     fn tap(session: &mut Session, event: KeyEvent) {
@@ -598,15 +659,18 @@ impl Typist {
             session.backend.set_text(characters);
             session.backend.set_caret(caret);
         }
-        let typed = self.type_steps(&mut session, &job.mode, steps);
+        let typed = self.type_steps(&mut session, &job.mode, steps, job.enter);
         // The engine pieces come back whatever happened to the message.
         let text = self.finish(session);
         Ok(typed.then_some(text))
     }
 
-    /// The tokens of a plan typed one after another: false when a token has no keys in its layout.
-    fn type_steps(&self, session: &mut Session, mode: &str, steps: Vec<Step>) -> bool {
-        for (token, intended, selected, slipped) in steps {
+    /// The tokens of a plan typed one after another, each followed by a space, the last by Return when `enter`: false when
+    /// a token has no keys in its layout.
+    fn type_steps(&self, session: &mut Session, mode: &str, steps: Vec<Step>, enter: bool) -> bool {
+        let last = steps.len();
+        for (place, (token, intended, selected, slipped)) in steps.into_iter().enumerate() {
+            let sends = enter && place + 1 == last;
             if let Some(selected) = selected.filter(|value| i64::from(session.backend.group()) != *value) {
                 session.backend.set_group(selected.to::<i32>());
                 if !slipped {
@@ -624,11 +688,16 @@ impl Typist {
             let group = session.backend.group();
             let typed: String = keys.iter().map(|key| session.keys.key(key, group).character).collect();
             self.spy.lock().unwrap_or_else(PoisonError::into_inner).typed.push((pystr::casefold(&typed), i64::from(group), meant));
-            keys.push(" ".to_owned());
+            if !sends {
+                keys.push(" ".to_owned());
+            }
             for key in keys {
                 let group = session.backend.group();
                 let event = session.keys.key(&key, group);
                 Self::tap(session, event);
+            }
+            if sends {
+                Self::send_enter(session);
             }
         }
         true
@@ -676,6 +745,7 @@ impl Typist {
             state.typed.clear();
             state.rows.clear();
             state.edit = job.mode == EDIT_MODE;
+            state.hold = job.hold;
         }
         let typed = if job.mode == EDIT_MODE { self.edit_message(job) } else { self.type_message(job) }.expect("an engine to type the message with");
         let mut state = self.spy.lock().unwrap_or_else(PoisonError::into_inner);
@@ -690,7 +760,7 @@ impl Typist {
         self.spy.lock().unwrap_or_else(PoisonError::into_inner).typed.clear();
         let got = if job.mode == EDIT_MODE { self.edit_message(job) } else { self.type_message(job) }?;
         Ok(got.map(|got| {
-            let expected = format!("{}{}{}", job.prefix, job.text, if job.mode == EDIT_MODE { "" } else { " " });
+            let expected = format!("{}{}{}", job.prefix, job.text, if job.mode == EDIT_MODE || job.enter { "" } else { " " });
             let same = got == expected;
             (expected, got, same)
         }))
@@ -813,13 +883,29 @@ pub fn jobs_for(messages: &Path, recipe: &Value, code_path: Option<&Path>) -> Re
     } else {
         recipe.get("modes").map_or_else(|| TYPING_MODES.iter().map(|mode| (*mode).to_owned()).collect(), string_list)
     };
-    let known = [EDIT_MODE, SLIP_MODE, LETTER_SLIP_MODE, LETTER_SLIP_BACK_MODE, CAPITALS_SLIP_MODE, UNPROTECTED_MODE, US_SIGNS_MODE];
+    let known = [EDIT_MODE, SLIP_MODE, LETTER_SLIP_MODE, LETTER_SLIP_BACK_MODE, CAPITALS_SLIP_MODE, UNPROTECTED_MODE, US_SIGNS_MODE, BELIEVE_RU_MODE];
     if modes.iter().any(|mode| !known.contains(&mode.as_str()) && !TYPING_MODES.contains(&mode.as_str())) {
         return Err(format!("unknown typing modes: {modes:?}"));
     }
     let seed = recipe["seed"].as_str().unwrap_or("");
+    // The share of messages sent with Return after their last word instead of left with a space after it.
+    let enter_share = recipe.float_or("enter_share", 0.0);
+    // The share of messages typed as their first token of letters and digits alone, sent with Return: a reply of one token
+    // (`а4`, `v4`) is asked about at the start of a message and at its end at once, which no message of more words asks.
+    let alone_share = recipe.float_or("alone_share", 0.0);
+    // The share of messages whose first questions about tokens of the letters-and-digits class wait: the engine then asks
+    // again beside the next word, so that second question is captured for any such token, not only where the capturing
+    // model happened to wait (`трасса М4 сегодня`: 0.81.0 kept `М4` at once, and no second question about it was seen).
+    let hold_share = recipe.float_or("hold_share", 0.0);
+    let drawn = |name: &str, text: &str, share: f64| (draw(&format!("{seed}:{name}:{text}")) % MIXED_DRAW_RESOLUTION).to::<f64>() < share * MIXED_DRAW_RESOLUTION.to::<f64>();
     let mut jobs = Vec::new();
-    for (index, text) in everyone.iter().enumerate() {
+    for (index, message) in everyone.iter().enumerate() {
+        let alone = drawn("alone", message, alone_share);
+        let Some(text) = (if alone { alone_token(message) } else { Some(message.as_str()) }) else {
+            continue;
+        };
+        let enter = alone || drawn("enter", text, enter_share);
+        let hold = drawn("hold", text, hold_share);
         let value = draw(&format!("{seed}:prefix:{text}"));
         let mut prefix = String::new();
         if (value % MIXED_DRAW_RESOLUTION).to::<f64>() < prefix_rate * MIXED_DRAW_RESOLUTION.to::<f64>() {
@@ -835,10 +921,15 @@ pub fn jobs_for(messages: &Path, recipe: &Value, code_path: Option<&Path>) -> Re
         }
         let choice = draw(&format!("{seed}:choice:{text}"));
         for mode in &modes {
-            jobs.push(Job { index, text: text.clone(), mode: mode.clone(), choice, prefix: prefix.clone() });
+            jobs.push(Job { index, text: text.to_owned(), mode: mode.clone(), choice, prefix: prefix.clone(), enter, hold });
         }
     }
     Ok(jobs)
+}
+
+/// A message's first token of letters and digits without the signs around it (`ipv6` of `адрес ipv6,`), or none.
+fn alone_token(message: &str) -> Option<&str> {
+    pystr::split(message).into_iter().map(|word| word.trim_matches(|c: char| !c.is_alphanumeric())).find(|core| features::letters_and_digits(core))
 }
 
 /// Results of jobs in their order, by `workers` typists.
@@ -877,9 +968,12 @@ fn fields_of(schema: i64) -> Option<Vec<&'static str>> {
     let mut fields = vec!["original", "alternative", "source_group", "trigger", "baseline_convert", "source_known", "target_known", "score_delta", "literal_tail", "boundary_text", "after_origin", "source_typo", "target_typo", "source_opening", "target_opening", "inside"];
     match schema {
         1 => Some(fields),
-        2 => {
+        2 | 3 => {
             let place = fields.iter().position(|name| *name == "after_origin").expect("the column") + 1;
             fields.insert(place, "before_origin");
+            if schema == 3 {
+                fields.push("revisit");
+            }
             Some(fields)
         }
         _ => None,
@@ -1085,7 +1179,7 @@ fn typed_rows(bench: &Bench, model: &Path, texts: &[String], workers: usize) -> 
     for (index, text) in texts.iter().enumerate() {
         let choice = draw(&format!("{DEVCHAT_SEED}:choice:{text}"));
         for mode in TYPING_MODES {
-            jobs.push(Job { index, text: text.clone(), mode: mode.to_owned(), choice, prefix: String::new() });
+            jobs.push(Job { index, text: text.clone(), mode: mode.to_owned(), choice, prefix: String::new(), enter: false, hold: false });
         }
     }
     let make = |worker: usize| bench.typist(model, worker, Vec::new(), false);
@@ -1455,6 +1549,12 @@ mod tests {
         assert!(plan(&["привет", "мир"], "forget_en", 0).is_none());
         let (start, _) = plan(&["42", "привет"], "start_wrong", 0).expect("a plan");
         assert_eq!(start, 0);
+        // A person who believes the Russian layout still on makes neither change, and makes the changes after them.
+        let (start, steps) = plan(&["запусти", "vs", "code", "и", "посмотри", "log"], BELIEVE_RU_MODE, 0).expect("a plan");
+        assert_eq!(start, 1);
+        let selected: Vec<Option<i64>> = steps.iter().map(|step| step.2).collect();
+        assert_eq!(selected, [None, None, None, None, None, Some(0)]);
+        assert!(plan(&["привет", "мир"], BELIEVE_RU_MODE, 0).is_none());
     }
 
     #[test]
@@ -1462,6 +1562,14 @@ mod tests {
         assert!(edit_point("да нет ok 1234").is_none());
         let (start, length, group) = edit_point("про длинные слова").expect("a gap");
         assert!(length >= 1 && start > 0 && group == 1);
+    }
+
+    #[test]
+    fn a_message_of_one_token_is_its_first_token_of_letters_and_digits() {
+        assert_eq!(alone_token("поставь адрес ipv6, потом проверь"), Some("ipv6"));
+        assert_eq!(alone_token("нужен диск на 2тб. срочно"), Some("2тб"));
+        assert_eq!(alone_token("версия 2.5.1 вышла"), None);
+        assert_eq!(alone_token("просто обычный текст"), None);
     }
 
     #[test]
@@ -1627,7 +1735,7 @@ mod tests {
         let root = repository();
         let bench = Bench::new(&root.join("resources")).expect("a bench");
         let mut typist = bench.typist(&root.join("resources/models/context_policy_v1.json"), 7, Vec::new(), false).expect("a typist");
-        let job = |text: &str, mode: &str| Job { index: 0, text: text.to_owned(), mode: mode.to_owned(), choice: 0, prefix: String::new() };
+        let job = |text: &str, mode: &str| Job { index: 0, text: text.to_owned(), mode: mode.to_owned(), choice: 0, prefix: String::new(), enter: false, hold: false };
         // No word to cut letters out of, and letters no key of the Russian layout types: nothing is edited.
         assert_eq!(typist.evaluate(&job("да нет", EDIT_MODE)), Ok(None));
         assert_eq!(typist.evaluate(&job("кіііііі", EDIT_MODE)), Ok(None));
@@ -1637,6 +1745,9 @@ mod tests {
         assert!(typist.evaluate(&job("привет большой мир", EDIT_MODE)).is_err());
         std::fs::remove_file(typist.folder.join("learning.json")).expect("the file goes");
         assert!(typist.evaluate(&job("привет мир", "start_wrong")).is_ok_and(|row| row.is_some()));
+        // A message sent with Return: what it sent is the message itself, with no space after its last word.
+        let sent = typist.evaluate(&Job { enter: true, ..job("привет мир", "correct") }).expect("typed").expect("a message");
+        assert_eq!((sent.0.as_str(), sent.2), ("привет мир", true), "{sent:?}");
         let _ = std::fs::remove_dir_all(&typist.folder);
     }
 }

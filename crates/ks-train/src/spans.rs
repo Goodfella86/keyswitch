@@ -218,6 +218,7 @@ mod tests {
             source_opening: false,
             target_opening: false,
             inside: false,
+            revisit: false,
             term_counts_dropped: false,
         };
         Capture { evidence, observed: observed.to_owned(), event: pystr::len(observed) }

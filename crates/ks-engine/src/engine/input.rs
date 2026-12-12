@@ -393,7 +393,12 @@ impl EngineCore {
                 // alone does not arm the pause timer: a user who stops to
                 // think after the Backspace must not get a second, unasked
                 // judgement of the same letters. The next letter arms it.
-                self.strokes.clone_from(&reopenable.strokes);
+                // A correction of two words (a word taken back with its neighbour, a waiting word with the next one)
+                // holds the keys of both and the space between them; the caret stands after the second, and only that
+                // one goes on: reopened whole, the pair cut back to its first word and a space was judged with the next
+                // letter as one word, and converted as one.
+                let last_word = reopenable.strokes.iter().rposition(|stroke| stroke.character == " ").map_or(0, |space| space + 1);
+                self.strokes = reopenable.strokes[last_word..].to_vec();
                 self.source_group = reopenable.source_group;
                 if self.left_by_hand(&reopenable) {
                     // The word stands as the user's own hotkey left it, and going back into it changes no mind: `ру`

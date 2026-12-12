@@ -11,8 +11,8 @@ use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use indexmap::IndexMap;
 use ks_context::constants::{ALNUM_HEAD_MAX_CHARACTERS, OPENING_SHORT_MAX_LETTERS, RESUME_LEADING_SIGNS, UPPER_HEAD_MAX_LETTERS, UPPER_HEAD_MIN_LETTERS};
-use ks_context::context_action_features::{common_shape, dotted_question, kept_context_reachable, letter_question, letters_and_digits, sign_token_asked, version_term_token, words_of};
-use ks_context::context_model::TermTables;
+use ks_context::context_action_features::{alnum_pattern, common_shape, dotted_question, kept_context_reachable, letter_question, letters_and_digits, sign_token_asked, version_term_token, without_trailing_sign, words_of};
+use ks_context::context_model::{TermTables, ALNUM_CYRILLIC_PATTERNS, ALNUM_LATIN_PATTERNS};
 use ks_engine::constants::{DOUBLE_CAPITALS, DOUBLE_CAPITALS_MIN_LETTERS};
 use ks_lang::short_words::TRUSTED_SINGLE_LETTER_WORDS;
 use ks_lang::Resources;
@@ -588,10 +588,12 @@ fn excluded_questions(members: &[PathBuf]) -> Result<HashSet<i64>, String> {
     Ok(questions)
 }
 
-/// `build_alnum`: whole tokens of letters and digits in the SO training messages, by script.
+/// `build_alnum`: whole tokens of letters and digits in the SO training messages, by script, and their patterns
+/// (`alnum_pattern`: `p67` and `p12` are both `p##`), each counted over every such token, the rare ones too.
 pub fn build_alnum(messages: &Path, members: &[PathBuf]) -> Result<Value, String> {
     let left_out = excluded_questions(members)?;
-    let (mut latin, mut cyrillic): (BTreeMap<String, i64>, BTreeMap<String, i64>) = Default::default();
+    // Latin first, then Cyrillic, in each.
+    let (mut tokens, mut patterns): ([BTreeMap<String, i64>; 2], [BTreeMap<String, i64>; 2]) = Default::default();
     for line in gz_text(&messages.join("so-train.jsonl.gz"))?.lines() {
         let row: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
         if left_out.contains(&row["qid"].as_i64().ok_or("a question")?) {
@@ -600,12 +602,15 @@ pub fn build_alnum(messages: &Path, members: &[PathBuf]) -> Result<Value, String
         for token in pystr::split(row["text"].as_str().ok_or("a text")?) {
             let core = pystr::casefold(pystr::strip_chars(token, TERM_EDGE_SIGNS));
             if core.chars().count() <= ALNUM_HEAD_MAX_CHARACTERS && letters_and_digits(&core) {
-                *(if pystr::isascii(&core) { &mut latin } else { &mut cyrillic }).entry(core).or_insert(0) += 1;
+                let script = usize::from(!pystr::isascii(&core));
+                *patterns[script].entry(alnum_pattern(&core)).or_insert(0) += 1;
+                *tokens[script].entry(core).or_insert(0) += 1;
             }
         }
     }
     let frequent = |counts: BTreeMap<String, i64>| -> Value { Value::Object(counts.into_iter().filter(|(_, count)| *count >= TERM_FREQUENCY_LEAST).map(|(token, count)| (token, json!(count))).collect()) };
-    Ok(json!({"cyrillic": frequent(cyrillic), "latin": frequent(latin)}))
+    let ([latin, cyrillic], [latin_patterns, cyrillic_patterns]) = (tokens, patterns);
+    Ok(json!({"cyrillic": frequent(cyrillic), ALNUM_CYRILLIC_PATTERNS: frequent(cyrillic_patterns), "latin": frequent(latin), ALNUM_LATIN_PATTERNS: frequent(latin_patterns)}))
 }
 
 /// The files ending in `suffix` of the Leipzig corpora unpacked under the directory, each in a folder `x-<corpus>`, in
@@ -1201,10 +1206,14 @@ fn russian_dotted_token(previous: &str, token: &str) -> bool {
     !pystr::isascii(token) && dotted_token(previous, token)
 }
 
+/// A token of the letters-and-digits head's class: letters and digits in both readings, a Cyrillic one also once a last
+/// letter whose key is a sign in the English layout is set aside as the engine sets it aside (`5гб` is asked as `5г` with
+/// the `,` of `5u,` after it), so that Russian units on `б` and `ю` are typed and asked as the engine asks them.
 fn alnum_token(_previous: &str, token: &str) -> bool {
     let core = pystr::strip_chars(token, ALNUM_EDGE_SIGNS);
     let other = if pystr::isascii(core) { translate(core, "us", "ru") } else { translate(core, "ru", "us") };
-    core.chars().count() <= ALNUM_HEAD_MAX_CHARACTERS && letters_and_digits(core) && letters_and_digits(&other)
+    let (asked, read) = if pystr::isascii(core) { (core, other.as_str()) } else { without_trailing_sign(core, &other) };
+    core.chars().count() <= ALNUM_HEAD_MAX_CHARACTERS && letters_and_digits(asked) && letters_and_digits(read)
 }
 
 fn latin_alnum_token(previous: &str, token: &str) -> bool {

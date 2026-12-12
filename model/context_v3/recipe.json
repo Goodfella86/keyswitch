@@ -1,7 +1,7 @@
 {
   "data_revision": "symmetric-short-actions-balanced-legacy-actions-debian-commands-natural-lookahead-three-letter-ambiguity-deferral-lexical-short-pairs-and-unambiguous-latin-citations-after-russian-prose-and-rare-reading-capital-citations-and-closing-quotes-and-stranded-previous-words-and-words-in-capitals-of-settled-pairs-and-common-readings-and-unknown-words-at-text-start-and-single-letter-after-versioned-terms-v22",
   "epochs": 50,
-  "feature_revision": "learned-ortho-script-length-right-context-origin-identifier-lexicon-line-opening-and-term-frequency-and-capitals-and-capital-spellings-of-settled-pairs-and-common-readings-with-the-next-words-script-and-the-feel-of-unknown-words-at-text-start-and-unbiased-single-letter-evidence-and-rarely-written-short-tokens-v13",
+  "feature_revision": "learned-ortho-script-length-right-context-origin-identifier-lexicon-line-opening-and-term-frequency-and-capitals-and-capital-spellings-of-settled-pairs-and-common-readings-with-the-next-words-script-and-the-feel-of-unknown-words-at-text-start-and-unbiased-single-letter-evidence-and-rarely-written-short-tokens-and-letters-and-digits-patterns-and-questions-asked-again-v14",
   "training_revision": "identifier-evidence-dropout-one-family-in-three-planned-mass-balance-and-model-verdict-stands-and-threshold-plateau-under-authored-ceiling",
   "lexicon_supplement": {
     "name": "opensubtitles-2018-ru-full-min10-outside-onboard-v2",
@@ -182,8 +182,8 @@
     "scope": "TRAIN only: the word decided at its own boundary (after_origin none). Russian abbreviations the term table counts in Russian technical text at least minimum_abbreviation_count times and abbreviation_dominance times as often as their Latin keys (`тз`, not `зк`), no lexicon word, typed as intended after the left context of a Russian row, keep; Latin terms counted at least minimum_term_count times whose Cyrillic reading is nothing, typed in the Russian layout in the same place, convert; three frames for every such term and abbreviation (the budgets cover both classes whole: a candidate that framed 800 of the 1752 terms and all 802 abbreviations kept `тз` but missed `тзь` for `npm`), the boundaries of the capital citations. Motivation: the corpus v27 candidate converted `тз` to `np` (p=0.993), `2фа`, `кз` and `ви` in the owner's typing while the token's count pulled the other way without a frame to learn from (tools/train_context_action_model.counted_token_curriculum). Not used while a frozen base is named: its frames moved the shared frequency features, and the `ша` before `hello` stayed `ша` (corpus v27 and v28 candidates)."
   },
   "frozen_base": {
-    "artifact": "model/context_v3/frozen-base-a87b3715a517-v99.json",
-    "sha256": "08875aa405e5ee5aa6ec026803a145d4ff175865dbd058c5c83ae665fdfcb3b8",
+    "artifact": "model/context_v3/frozen-base-c16dd6e10152-v100.json",
+    "sha256": "254972d26feb6b223312172c8794e7368c840118f34808fb41eb4c2ff8c36210",
     "labels": {
       "artifact": "model/context_v3/frozen-base.json",
       "sha256": "5129029cdda9ffc2c6e67d8212ea8a7ede710764089ebde53c00b0ddc30ff6ae"
@@ -198,17 +198,11 @@
       }
     },
     "heads": {
-      "letter": {
-        "maximum_features": 5000
-      },
-      "feel": {
-        "maximum_features": 400
-      },
-      "short": {
-        "maximum_features": 400
+      "alnum": {
+        "maximum_features": 2000
       }
     },
-    "scope": "The installed pair context-v3-a87b3715a517 (corpus v88, shipped in 0.74.0 to 0.80.0), every weight fixed except the refitted single-letter head `letter|`, the newly fitted unknown-word feel head `feel|` and, since cycle v99, the refitted short-token head `short|`: carried with `ks-train carry --refit letter` onto model/context_v3/frozen-base-a87b3715a517.json (117 568 non-letter weights preserved verbatim), and from that base with `ks-train carry --refit short` onto model/context_v3/frozen-base-a87b3715a517-v99.json (117 411 weights; the 157 of `short|` left out). The short-token head's class grew by the tokens Russian text writes five to forty-nine times whose Latin reading no text counts (`ккм`, `двп`, `цпу`; context_action_features.short_question): the frozen head had never been asked about them, the frozen model only suggested them after a Russian word and the orthotactic licence turned them Latin. The single-letter head answers a one-letter token right after a Latin word or after a Latin word followed by numeric/version tokens on the same line (`glm 5.4 c`, `python 3.12 b`, `gemini 4 neon c`), using compact, role-free, letter-unbiased evidence factored by (after_origin, case, trusted_ru, clause_cyr) without copying shared lexical features. The feel head (`feel|`) answers a word of at least four letters opening a text that neither reading's lexicon, the identifier index, nor the shipped term frequency tables know and that is not one edit from an identifier, reading decisive orthotactic per-key gaps (`|other - typed| >= 1.5`) and typed fit on real unknown corpus words (with frames whose decisive gap contradicts their label filtered out symmetrically) so rare Russian and English words unknown to the portable lexicon are not falsely converted at text start while known technical terms stay with the frozen model."
+    "scope": "The installed pair context-v3-c16dd6e10152 (cycle v99, shipped in 0.81.0), every weight fixed except the letters-and-digits head `alnum|`: carried with `ks-train carry --pair resources/models/context_policy_v1.json --refit alnum` onto model/context_v3/frozen-base-c16dd6e10152-v100.json, every other head (`letter|`, `feel|`, `short|` of cycle v99 among them) kept as it was fitted. The head's class grew in cycle v100 (a token the table counts by its digit pattern when its first letter has no Russian family, or that the field already holds; context_action_features.alnum_question), the head reads the pattern with the family, the token with its sign letter and a question asked again about a converted word (revisit), and its questions were captured anew (alnum_curriculum)."
   },
   "letter_curriculum": {
     "term_sentences": 3000,
@@ -920,12 +914,20 @@
     "captured": {
       "train": [
         [
-          "model/context_v3/captured/manifest.json",
+          "model/context_v3/captured/manifest-alnum.json",
           "so-alnum-latin-train.jsonl.xz"
         ],
         [
-          "model/context_v3/captured/manifest.json",
+          "model/context_v3/captured/manifest-alnum.json",
           "so-alnum-russian-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-alnum.json",
+          "so-alnum-latin-alone-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-alnum.json",
+          "so-alnum-russian-alone-train.jsonl.xz"
         ],
         [
           "model/context_v1/captured/manifest.json",
@@ -942,19 +944,28 @@
       ],
       "development": [
         [
-          "model/context_v3/captured/manifest.json",
+          "model/context_v3/captured/manifest-alnum.json",
           "so-alnum-latin-dev.jsonl.xz"
         ],
         [
-          "model/context_v3/captured/manifest.json",
+          "model/context_v3/captured/manifest-alnum.json",
           "so-alnum-russian-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-alnum.json",
+          "so-alnum-latin-alone-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-alnum.json",
+          "so-alnum-russian-alone-dev.jsonl.xz"
         ]
       ]
     },
     "sample_weight": 1.0,
-    "scope": "TRAIN, and DEVELOPMENT for the head's epoch: the questions about a token of the letters-and-digits head's class (a token typed in Russian letters and digits after Russian text or none, whose keys are Latin letters and digits, counted as typed or in its Latin reading by context-alnum-frequency.json) the engine asked while ru.stackoverflow messages of 2023 were typed the four ways a person types them, the messages chosen by the token (20 000 with a Latin token of letters and digits, 2 500 with Latin words and 2 500 Russian ones with a Cyrillic token and no Latin one) and split by question with every question of the developer-chat messages left out (tools/select_capture_messages.py), and for TRAIN the class's questions of the captured Taiga sentences typed right and of Tatoeba chat typed in the other layout (tools/train_context_action_model.alnum_curriculum). At most token_cap frames of one token with one answer (`1с` held 593 kept frames), and a converted frame weighs convert_weight: 2.3 = keep_importance x kept frames / converted frames of TRAIN after the cap (4 x 3 306 / 5 656), so both answers weigh the same in the fit. Candidate v72, fitted without the cap and the weight on every token of letters and digits in either layout, kept about -5.5 logits towards `keep` on every token typed in Russian letters and lost `2аф` for `2fa`, `шзм6` for `ipv6` and Latin tokens after English text (corpus v72 calibration). Candidate v72b, fitted on every such token, kept model names absent from the table that the frozen model had converted (`В7000` for `D7000`, `К2В2` for `R2D2`; calibration -9): a token the table does not count stays with the frozen model.",
-    "token_cap": 16,
-    "convert_weight": 2.3
+    "scope": "TRAIN, and DEVELOPMENT for the head's epoch: the questions about a token of the letters-and-digits head's class (a token typed in Russian letters and digits after Russian text or none, whose keys are Latin letters and digits, and that context-alnum-frequency.json counts as typed or in its Latin reading, or whose digits-as-# pattern it counts when its first letter has no Russian family there and, for digits followed by letters, when Russian text writes its own pattern or never those letters after digits (`90л` stays with the lone-letter refusal, `10кг` is asked), or that the field already holds in either reading: context_action_features.alnum_question) the engine asked, with the installed pair, while ru.stackoverflow messages were typed (model/context_v3/captured/manifest-alnum.json). The messages are chosen by the token (20 000 with a Latin token of letters and digits; every message of the split with Latin words and every Russian one with a Cyrillic token and no Latin one, a last б or ю set aside as the engine sets it aside) and split by question with every question of the developer-chat messages left out (ks-train select). They are typed the four ways a person types them and by a person who forgets both the change to English and the change back (believe_ru); half of them are sent with Return after their last word, and in half of them the first question about a token of the class is answered wait, so the engine asks it again beside the next word: a second question was captured only where the capturing pair had waited, and a candidate that waits elsewhere met none (`трасса М4 сегодня свободна` turned `V4` beside `сегодня`). Four more sources type each message's first such token alone and send it with Return, the way a reply of one token is typed (`а4` alone was converted without them). A second question about a word already converted (revisit) is marked and read by its own features. For TRAIN also the class's questions of the captured Taiga sentences typed right and of Tatoeba chat typed in the other layout. At most token_cap frames of one token whatever their answer (token_cap_whole: a cap per answer made `а4`, kept 172 times and converted 17, sixteen of each), and a converted frame weighs convert_weight = keep_importance x kept frames / converted frames of TRAIN after the cap (4 x 11 807 / 16 467), so both answers weigh the same in the fit. Candidate v72, fitted without the cap and the weight on every token of letters and digits in either layout, kept about -5.5 logits towards `keep` on every token typed in Russian letters and lost `2аф` for `2fa`, `шзм6` for `ipv6` and Latin tokens after English text (corpus v72 calibration). Candidate v72b, fitted on every such token, kept model names absent from the table that the frozen model had converted (`В7000` for `D7000`, `К2В2` for `R2D2`; calibration -9): a token the table does not count stays with the frozen model.",
+    "token_cap": 32,
+    "convert_weight": 2.87,
+    "token_cap_whole": true
   },
   "hypothesis_curriculum": {
     "captured": {

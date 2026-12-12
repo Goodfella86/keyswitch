@@ -8,7 +8,7 @@ use ks_train::captured::{after_origin_of, captured_head_curriculum, captured_hea
 use ks_train::heads::own_curriculum;
 use ks_train::tools::{Tools, reference_models};
 use serde_json::{Map, Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -23,11 +23,18 @@ static TOOLS: LazyLock<Tools> = LazyLock::new(|| {
 
 const COLUMNS: [&str; 21] = ["count", "original", "alternative", "source_group", "trigger", "baseline_convert", "source_known", "target_known", "score_delta", "literal_tail", "boundary_text", "after_origin", "source_typo", "target_typo", "source_opening", "target_opening", "inside", "before", "after", "role", "label"];
 
+/// Where schema 2 puts the left context's origin (right after `after_origin`) and schema 3 the revisit mark (right after
+/// `inside`), counted in the columns of schema 2.
+const BEFORE_ORIGIN_AT: usize = 12;
+const REVISIT_AT: usize = 18;
+
 fn columns(schema: i64) -> Vec<&'static str> {
     let mut names = COLUMNS.to_vec();
-    if schema == 2 {
-        let place = names.iter().position(|name| *name == "after_origin").expect("the column") + 1;
-        names.insert(place, "before_origin");
+    if schema >= 2 {
+        names.insert(BEFORE_ORIGIN_AT, "before_origin");
+    }
+    if schema == 3 {
+        names.insert(REVISIT_AT, "revisit");
     }
     names
 }
@@ -35,7 +42,7 @@ fn columns(schema: i64) -> Vec<&'static str> {
 /// A question with these values, the rest of it plain, as a captured row of a schema.
 fn question(schema: i64, original: &str, alternative: &str, group: i64, changes: &[(&str, Value)]) -> Value {
     let mut values: Map<String, Value> = Map::new();
-    for (name, value) in [("count", json!(1)), ("original", json!(original)), ("alternative", json!(alternative)), ("source_group", json!(group)), ("trigger", json!("space")), ("baseline_convert", json!(false)), ("source_known", json!(false)), ("target_known", json!(false)), ("score_delta", json!(0.5)), ("literal_tail", json!("")), ("boundary_text", json!(" ")), ("after_origin", json!("none")), ("before_origin", json!("field")), ("source_typo", json!(false)), ("target_typo", json!(false)), ("source_opening", json!(false)), ("target_opening", json!(false)), ("inside", json!(false)), ("before", json!("это дом ")), ("after", json!("")), ("role", json!("text")), ("label", json!("keep"))] {
+    for (name, value) in [("count", json!(1)), ("original", json!(original)), ("alternative", json!(alternative)), ("source_group", json!(group)), ("trigger", json!("space")), ("baseline_convert", false.into()), ("source_known", false.into()), ("target_known", false.into()), ("score_delta", json!(0.5)), ("literal_tail", json!("")), ("boundary_text", json!(" ")), ("after_origin", json!("none")), ("before_origin", json!("field")), ("source_typo", false.into()), ("target_typo", false.into()), ("source_opening", false.into()), ("target_opening", false.into()), ("inside", false.into()), ("revisit", false.into()), ("before", json!("это дом ")), ("after", json!("")), ("role", json!("text")), ("label", json!("keep"))] {
         values.insert(name.to_owned(), value);
     }
     for (name, value) in changes {
@@ -78,7 +85,7 @@ fn a_manifest_names_its_columns_and_pins_its_files() {
     let manifest = manifest_of("one.jsonl.xz", 1, &[question(1, "дом", "ljv", 1, &[])]);
     assert!(edited(&manifest, &|_| ()).is_ok());
     let refused: [(&dyn Fn(&mut Value), &str); 5] = [
-        (&|value: &mut Value| value["schema_version"] = json!(3), "invalid captured question manifest"),
+        (&|value: &mut Value| value["schema_version"] = json!(4), "invalid captured question manifest"),
         (&|value: &mut Value| value["columns"] = json!(["count"]), "invalid captured question manifest"),
         (&|value: &mut Value| value["sources"][0]["sha256"] = json!("0"), "captured questions changed"),
         (&|value: &mut Value| value["sources"][0]["weight"] = json!(0.0), "invalid weight or balance"),
@@ -182,6 +189,7 @@ fn a_question_file_gives_a_frame_of_each_kind() {
 fn a_head_takes_the_questions_of_its_class_from_its_files() {
     let rows = vec![
         question(1, "дом", "ljv", 1, &[]),
+        question(1, "дом", "ljv", 1, &[("label", "convert".into()), ("before", "в ".into())]),
         question(1, "ljv", "дом", 0, &[("label", json!("convert"))]),
         question(1, "ljv", "дом", 0, &[("label", json!("wait"))]),
         question(1, "ljv", "дом", 0, &[("label", "suggest".into())]),
@@ -201,10 +209,46 @@ fn a_head_takes_the_questions_of_its_class_from_its_files() {
     assert!(none.is_empty());
     let (unused, said) = captured_head_curriculum(&TOOLS, "development", &wanted, &|_| true, "test").expect("the frames");
     assert!(unused.is_empty() && said["scope"] == json!("not used"), "{said}");
-    let (capped, _) = captured_head_curriculum(&TOOLS, "train", &{ let mut value = wanted.clone(); value["token_cap"] = json!(1); value }, &|_| true, "test").expect("the frames");
+    let (capped, said) = captured_head_curriculum(&TOOLS, "train", &{ let mut value = wanted.clone(); value["token_cap"] = json!(1); value }, &|_| true, "test").expect("the frames");
     assert!(capped.len() <= frames.len());
+    // The report counts what the cap leaves of each answer, which a recipe's convert_weight is computed from.
+    let left = |answer: &str| said.pointer(&format!("/by_file/after_cap:{answer}")).map_or(0, |count| count.as_u64().unwrap_or(0));
+    assert!(left("keep") > 0 && left("convert") > 0, "{said}");
+    assert_eq!(usize::try_from(left("keep") + left("convert")).expect("a count"), capped.len(), "{said}");
+    // Capped whole, a token keeps one frame whatever its answers, where capped by answer `дом` keeps one of each.
+    #[derive(serde::Serialize)]
+    struct WholeCap<'a> {
+        captured: BTreeMap<&'a str, [(&'a Path, &'a str); 1]>,
+        sample_weight: f64,
+        token_cap: i64,
+        token_cap_whole: bool,
+    }
+    let whole_cap = WholeCap { captured: BTreeMap::from([("train", [(manifest.as_path(), "head.jsonl.xz")])]), sample_weight: 1.0, token_cap: 1, token_cap_whole: true };
+    let options = ks_text::json::loads(ks_text::json::dumps(&whole_cap, &ks_text::JsonOptions::default())).expect("the options");
+    let (whole, said) = captured_head_curriculum(&TOOLS, "train", &options, &|_| true, "test").expect("the frames");
+    let tokens: BTreeSet<&str> = capped.iter().map(|row| row.original.as_str()).collect();
+    assert!(whole.len() < capped.len() && whole.len() == tokens.len(), "{said}");
     let missing = captured_head_curriculum(&TOOLS, "train", &json!({"captured": {"train": [[manifest, "nothing.jsonl.xz"]]}, "sample_weight": 1.0}), &|_| true, "test").expect_err("no such file");
     assert!(missing.contains("no captured file"), "{missing}");
+}
+
+#[test]
+fn a_question_asked_again_is_framed_as_the_engine_asked_it() {
+    // A converted word asked about again once the next word went the other way, and the first question about it.
+    let asked = |revisit: bool| {
+        question(3, "щт", "on", 1, &[("label", "convert".into()), ("after_origin", "planned_next_conversion".into()), ("after", " дом".into()), ("revisit", revisit.into())])
+    };
+    let manifest = manifest_of("again.jsonl.xz", 3, &[asked(false), asked(true)]);
+    let source = &captured_sources(&manifest).expect("the sources")[0];
+    let read = captured_rows(source).expect("the rows");
+    assert_eq!(read.iter().map(|(item, _)| item.revisit).collect::<Vec<_>>(), [false, true]);
+    let wanted = json!({"captured": {"train": [[manifest, "again.jsonl.xz"]]}, "sample_weight": 1.0});
+    let (frames, report) = captured_head_curriculum(&TOOLS, "train", &wanted, &|_| true, "test").expect("the frames");
+    assert_eq!(frames.len(), 2, "{report}");
+    assert!(frames.iter().any(|frame| frame.revisit) && frames.iter().any(|frame| !frame.revisit), "{report}");
+    assert_ne!(frames[0].identifier, frames[1].identifier);
+    let (frames, report) = captured_source_curriculum(&TOOLS, source, &options()).expect("the frames");
+    assert_eq!(frames.iter().filter(|frame| frame.revisit).count(), 1, "{report}");
 }
 
 #[test]
@@ -223,7 +267,7 @@ fn the_heads_on_captured_questions_leave_out_what_they_were_told_to() {
     let manifest = manifest_of("planned.jsonl.xz", 2, &rows);
     let mut wanted = recipe();
     let held = ["да", "ща"];
-    let mut framed = std::collections::BTreeMap::new();
+    let mut framed = BTreeMap::new();
     for head in ["hypothesis", "short", "slip", "common"] {
         let options = json!({"captured": {"train": [[manifest, "planned.jsonl.xz"]]}, "sample_weight": 1.0, "held_out": held});
         let name = format!("{head}_curriculum");

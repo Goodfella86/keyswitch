@@ -159,10 +159,10 @@ fn manifest(folder: &Path, schema: i64, classes: &[Option<&str>]) -> PathBuf {
         .enumerate()
         .map(|(index, question)| {
             let mut recipe = base_recipe();
-            recipe["messages"] = json!("messages.jsonl.gz");
-            recipe["count"] = json!(8);
+            recipe["messages"] = "messages.jsonl.gz".into();
+            recipe["count"] = 8.into();
             if let Some(name) = question {
-                recipe["questions"] = json!(name);
+                recipe["questions"] = (*name).into();
             }
             if index % 2 == 1 {
                 recipe["labels"] = json!(["convert", "keep"]);
@@ -173,6 +173,107 @@ fn manifest(folder: &Path, schema: i64, classes: &[Option<&str>]) -> PathBuf {
     let path = folder.join("manifest.json");
     std::fs::write(&path, serde_json::to_vec(&json!({"schema_version": schema, "sources": sources})).expect("json")).expect("a manifest");
     path
+}
+
+#[test]
+fn a_capture_of_the_third_schema_marks_the_questions_asked_again() {
+    let bench = &*BENCH;
+    let folder = scratch("capture-revisit");
+    let columns = ks_train::captured::captured_columns(3).expect("the third schema");
+    let path = folder.join("manifest.json");
+    // The recipe of every other capture here, typed the plain way and by a person who forgets both changes.
+    let written = json!({"schema_version": 3, "columns": columns, "sources": [{"file": "again.jsonl.xz", "weight": 1.0, "recipe": {
+        "seed": "typing-test", "kinds": ["comment"], "count": 25, "russian_share": 0.28, "messages": "messages.jsonl.gz", "modes": ["correct", "believe_ru"],
+        "enter_share": 0.5}}]});
+    std::fs::write(&path, written.to_string()).expect("a manifest");
+    capture(&bench.resources, &path, &bench.folder, &bench.model, None, false, 2).expect("captured");
+    let source = &ks_train::captured::captured_sources(&path).expect("the sources")[0];
+    let rows = ks_train::captured::captured_rows(source).expect("the rows");
+    // The person who forgets the change back types the Russian word after a converted one in English letters.
+    assert!(rows.iter().any(|(item, _)| item.revisit) && rows.iter().any(|(item, _)| !item.revisit), "{} rows", rows.len());
+    // Half the messages are sent with Return after their last word, which the engine is asked about at it.
+    assert!(rows.iter().any(|(item, _)| matches!(item.trigger.as_str(), "enter")) && rows.iter().any(|(item, _)| matches!(item.trigger.as_str(), "space")), "{} rows", rows.len());
+}
+
+/// The recipe of a capture of the bench's messages by the typing modes given, with the shares of messages typed as their
+/// first token alone and of messages whose first questions of the letters-and-digits class wait.
+#[derive(serde::Serialize)]
+struct Shares<'a> {
+    seed: &'a str,
+    kinds: [&'a str; 1],
+    count: i64,
+    russian_share: f64,
+    messages: &'a str,
+    modes: &'a [&'a str],
+    alone_share: f64,
+    hold_share: f64,
+}
+
+#[derive(serde::Serialize)]
+struct SharesSource<'a> {
+    file: &'a str,
+    weight: f64,
+    recipe: Shares<'a>,
+}
+
+#[derive(serde::Serialize)]
+struct SharesManifest<'a> {
+    schema_version: i64,
+    columns: Vec<String>,
+    sources: [SharesSource<'a>; 1],
+}
+
+/// The rows of one capture in `folder` of the bench's messages of the file `messages`, typed by `modes` with the two shares.
+fn captured_with(folder: &str, messages: &str, modes: &[&str], alone_share: f64, hold_share: f64) -> Vec<(ks_context::context_model::ContextEvidence, usize)> {
+    let bench = &*BENCH;
+    let path = scratch(folder).join("manifest.json");
+    let columns = ks_train::captured::captured_columns(3).expect("the third schema");
+    let recipe = Shares { seed: "typing-test", kinds: ["comment"], count: 25, russian_share: 0.28, messages, modes, alone_share, hold_share };
+    let written = SharesManifest { schema_version: 3, columns, sources: [SharesSource { file: "shares.jsonl.xz", weight: 1.0, recipe }] };
+    std::fs::write(&path, ks_text::json::dumps(&written, &ks_text::JsonOptions::default())).expect("a manifest");
+    capture(&bench.resources, &path, &bench.folder, &bench.model, None, false, 2).expect("captured");
+    let source = &ks_train::captured::captured_sources(&path).expect("the sources")[0];
+    ks_train::captured::captured_rows(source).expect("the rows")
+}
+
+#[test]
+fn a_message_of_one_token_is_asked_about_at_its_return_with_nothing_before() {
+    // Every message typed as its first token of letters and digits alone (`python3` of the bench), right and by a person
+    // who starts in the other layout; a person who forgets a change has none to forget in a message of one token.
+    let rows = captured_with("capture-alone", "messages.jsonl.gz", &["correct", "start_wrong"], 1.0, 0.0);
+    assert!(!rows.is_empty());
+    assert!(rows.iter().all(|(item, _)| matches!(item.trigger.as_str(), "enter") && item.field.before.is_empty()), "{:?}", rows.iter().map(|(item, _)| (&item.original, &item.trigger, &item.field.before)).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_held_first_question_is_asked_again_beside_the_next_word() {
+    // Short tokens of letters and digits typed in the Russian layout by a person who forgets to change it, each before a
+    // Russian word: held, the engine waits at the token's space and asks about it again once the next word is typed,
+    // whatever the bench's model answers at the space.
+    use ks_context::context_model::AfterOrigin;
+    #[derive(serde::Serialize)]
+    struct Line<'a> {
+        kind: &'a str,
+        text: &'a str,
+        mix: &'a str,
+        qid: usize,
+    }
+    let tokens = ["mp3", "ipv6", "utf8"];
+    let lines: Vec<String> = ["скачай mp3 сегодня вечером", "включи ipv6 на роутере", "кодировка utf8 везде нужна"]
+        .iter()
+        .enumerate()
+        .map(|(index, text)| ks_text::json::dumps(&Line { kind: "comment", text, mix: "mixed", qid: 700 + index }, &ks_text::JsonOptions::default()))
+        .collect();
+    std::fs::write(BENCH.folder.join("held.jsonl.gz"), gz(&lines)).expect("a file");
+    let asked = |rows: &[(ks_context::context_model::ContextEvidence, usize)], again: bool| {
+        rows.iter().filter(|(item, _)| tokens.contains(&item.alternative.as_str()) && (item.after_origin != AfterOrigin::None) == again).count()
+    };
+    let held = captured_with("capture-held", "held.jsonl.gz", &["forget_en"], 0.0, 1.0);
+    let plain = captured_with("capture-plain", "held.jsonl.gz", &["forget_en"], 0.0, 0.0);
+    let shown = held.iter().map(|(item, _)| (&item.original, &item.alternative, item.after_origin.as_str())).collect::<Vec<_>>();
+    assert!(asked(&held, false) > 0, "{shown:?}");
+    assert_eq!(asked(&held, true), asked(&held, false), "{shown:?}");
+    assert!(asked(&held, true) > asked(&plain, true), "held {} plain {}", asked(&held, true), asked(&plain, true));
 }
 
 #[test]
@@ -208,7 +309,7 @@ fn a_capture_keeps_the_questions_a_recipe_names_and_verifies_against_its_files()
         let said = capture(&bench.resources, &path, &bench.folder, &bench.model, None, false, 1).expect_err(words);
         assert!(said.contains(words), "{words}: {said}");
     };
-    refused(&json!({"schema_version": 3, "sources": []}), "invalid captured question manifest");
+    refused(&json!({"schema_version": 4, "sources": []}), "invalid captured question manifest");
     refused(&json!({"schema_version": 2}), "without sources");
     refused(&json!({"schema_version": 2, "sources": [{"file": "x", "recipe": {}}]}), "without messages");
     let mut unknown = base_recipe();

@@ -111,7 +111,11 @@ pub const ARTIFACT_FILE: &str = "context_policy_v1.json";
 /// The schema of the frozen baseline model the sealed tests compare a candidate with.
 pub const BASELINE_FEATURE_VERSION: i64 = 2;
 pub const TERM_ALPHABETS: [&str; 4] = ["cyrillic", "english", "latin", "russian"];
-pub const ALNUM_ALPHABETS: [&str; 2] = ["cyrillic", "latin"];
+/// The sections of the letters-and-digits table that count patterns (`alnum_pattern`) of tokens in Russian letters and in
+/// Latin ones, next to the sections that count whole tokens.
+pub const ALNUM_CYRILLIC_PATTERNS: &str = "cyrillic_pattern";
+pub const ALNUM_LATIN_PATTERNS: &str = "latin_pattern";
+pub const ALNUM_ALPHABETS: [&str; 4] = ["cyrillic", ALNUM_CYRILLIC_PATTERNS, "latin", ALNUM_LATIN_PATTERNS];
 /// The section of the short-token table that counts the words of two or three letters, Cyrillic or Latin, right after a
 /// word of Cyrillic letters on a line of Russian technical text: the common-reading head reads it. The short-token head
 /// reads `cyrillic`.
@@ -159,6 +163,11 @@ pub struct ContextEvidence {
     /// Whether letters were typed into the middle of a word whose other letters are all in the other layout
     /// (`engine.decide_inside_word)`: the question is then what the whole word is.
     pub inside: bool,
+    /// Whether the word was converted already and is asked about again because the next word went the other way
+    /// (`EngineCore.revert_with_next_word`). Of the features only the letters-and-digits head's read it (`alnum_evidence`);
+    /// it also marks the question for the capture of mixed typing, whose rows of such questions are framed as the trainer
+    /// frames a revisit.
+    pub revisit: bool,
     /// A training frame whose token reads as uncounted in every term table, as a term no table holds does at serving
     /// (`context_action_features.own_bucket`); never set outside training.
     pub term_counts_dropped: bool,
@@ -198,6 +207,7 @@ impl ContextEvidence {
             source_opening: false,
             target_opening: false,
             inside: false,
+            revisit: false,
             term_counts_dropped: false,
         }
         .finished()

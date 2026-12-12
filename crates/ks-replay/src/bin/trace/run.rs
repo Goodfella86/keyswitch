@@ -221,8 +221,10 @@ pub(crate) fn general(path: &str) -> String {
 }
 
 /// Events only the Rust engine writes, with no line of the Python's to compare: where a quote may begin a mention, as the
-/// field or the keys say (`mention_head_place`), and what came after the `@` shown for one (`mention_head_left`).
-const RUST_ONLY_EVENTS: [&str; 2] = ["mention_head_place", "mention_head_left"];
+/// field or the keys say (`mention_head_place`), what came after the `@` shown for one (`mention_head_left`), and the
+/// model's answer when a converted word is asked about again after the next word went the other way
+/// (`converted_word_revisited`).
+const RUST_ONLY_EVENTS: &[&str] = &["mention_head_place", "mention_head_left", "converted_word_revisited"];
 
 fn compare_logs(expected: &[Value], actual: &[String]) -> Option<Difference> {
     let actual: Vec<String> = actual.iter().filter(|line| !RUST_ONLY_EVENTS.contains(&event_name(line).as_str())).cloned().collect();
@@ -788,6 +790,7 @@ mod tests {
         let line = |event: &str| format!("TECHNICAL {}", json!({"event": event}));
         let expected = [json!(line("word_kept"))];
         assert!(compare_logs(&expected, &[line("mention_head_place"), line("word_kept"), line("mention_head_left")]).is_none());
+        assert!(compare_logs(&expected, &[line("converted_word_revisited"), line("word_kept")]).is_none());
         assert!(compare_logs(&expected, &[line("word_kept"), line("word_dropped")]).is_some());
     }
 }

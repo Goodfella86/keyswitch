@@ -75,6 +75,29 @@ fn a_converted_word_goes_back_with_a_neighbour_whose_sign_split_off() {
     bundle.clean();
 }
 
+/// A pair taken back together is one correction holding the keys of both words and the space between them. A Backspace
+/// over the space after it puts the caret right after the second word, and letters typed then continue that word alone:
+/// reopened whole, the pair cut back to its first word and a space was judged with the next letter as one word, and the
+/// model converted the two of them at once.
+#[test]
+fn a_backspace_after_a_pair_taken_back_reopens_its_last_word() {
+    let mut bundle = Bundle::load(None);
+    let mut session = bundle.session("app", 0, Vec::new());
+    session.core.settings.write(DETECTION_EARLY_SWITCH, false, false).expect("in memory");
+    let model = session.core.context_policy.model.as_mut().expect("a model");
+    model.answer = Some(Arc::new(|item| prediction(if item.field.after.is_empty() { ContextAction::Convert } else { ContextAction::Keep })));
+    type_keys(&mut session, "vs ", ENGLISH);
+    type_keys(&mut session, "сщву ", RUSSIAN);
+    assert_eq!(shown(&session), "vs code ");
+    session.tap_named("BackSpace");
+    let group = usize::try_from(session.core.source_group).expect("a layout");
+    let word: String = session.core.strokes.iter().map(|stroke| stroke.characters[group].as_str()).collect();
+    assert_eq!((shown(&session), word.as_str()), ("vs code".to_owned(), "code"));
+    session.core.context_policy.model.as_mut().expect("a model").answer = None;
+    bundle.give_back(session);
+    bundle.clean();
+}
+
 #[test]
 fn a_converted_word_the_model_still_converts_stays_and_its_neighbour_keeps_its_sign() {
     let mut bundle = Bundle::load(None);

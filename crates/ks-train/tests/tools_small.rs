@@ -136,10 +136,14 @@ fn tree_of(name: &str, linked: &[&str], copied: &[&str]) -> PathBuf {
 
 #[test]
 fn a_base_keeps_every_head_but_those_fitted_again() {
-    let pair = json!({"version": "context-v3-pair", "weights": {"letter|a": [1.0], "start|b": [2.0]}});
+    let pair = json!({"version": "context-v3-pair", "weights": {"letter|a": [1.0], "start|b": [2.0], "kept|c": [3.0]}});
     let refit = |names: &[&str]| ks_train::small_tools::carried(&pair, &names.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>());
     let base = refit(&["letter"]).expect("a base");
-    assert_eq!(base["weights"], json!({"start|b": [2.0]}));
+    assert_eq!(base["weights"], json!({"start|b": [2.0], "kept|c": [3.0]}));
+    // The kept-neighbour question is fitted again by its own name, though it is no head of the table.
+    let without_kept = refit(&["kept"]).expect("a base without the kept-neighbour weights");
+    assert!(without_kept.pointer("/weights/kept|c").is_none() && without_kept.pointer("/weights/letter|a").is_some() && without_kept.pointer("/weights/start|b").is_some());
+    assert!(refit(&["nothing"]).expect_err("no such head").contains("no head nothing"));
     assert!(base["version"].as_str().expect("a version").starts_with("context-v3-") && base["version"] != pair["version"]);
     assert!(refit(&["capitals"]).expect_err("a head the pair has no weights of").contains("no weights for a head"));
     assert!(refit(&[]).expect_err("no head").contains("name a head"));

@@ -142,6 +142,7 @@ fn evidence(original: &str, alternative: &str, before: &str, after: &str, trigge
         source_opening: false,
         target_opening: false,
         inside: false,
+        revisit: false,
         term_counts_dropped: false,
     }
 }

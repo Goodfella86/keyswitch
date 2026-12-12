@@ -362,6 +362,10 @@ pub const ALNUM_SHAPE_MAX_RUNS: usize = 3;
 // other do, read up to this many either way.
 pub const ALNUM_RATIO_BOUND: i64 = 8;
 
+// A token's pattern reads each of its digits as this sign and keeps its letters (`з67` is `з##`, `p67` `p##`): the
+// letters-and-digits table counts patterns besides whole tokens, for the tokens too rare to be counted whole.
+pub const ALNUM_PATTERN_DIGIT: char = '#';
+
 // The question about the next word of a waiting word asked with that word's other reading before it (engine
 // decide_after_waiting_word, ContextEvidence.before_origin) has evidence of its own under this prefix: the hypothesis
 // head (context_action_features.hypothesis_question). `тыв` after `tot ` (`еще тыв`, a typo of `ты`) read as the keys of

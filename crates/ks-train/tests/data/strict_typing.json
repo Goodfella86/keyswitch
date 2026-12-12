@@ -447,9 +447,8 @@
      "value_tokens": 45
     },
     "src/captured.rs": {
-     "literal_compares": 1,
-     "string_key_index": 9,
-     "value_tokens": 37
+     "string_key_index": 8,
+     "value_tokens": 36
     },
     "src/compare.rs": {
      "value_tokens": 14
@@ -576,7 +575,7 @@
     "src/mixed.rs": {
      "literal_compares": 17,
      "string_key_index": 73,
-     "value_tokens": 117
+     "value_tokens": 104
     },
     "src/ortho.rs": {
      "literal_compares": 5,
@@ -680,9 +679,8 @@
     },
     "tests/captured.rs": {
      "expect_roots": 1,
-     "literal_compares": 1,
      "string_key_index": 17,
-     "value_tokens": 116
+     "value_tokens": 109
     },
     "tests/core.rs": {
      "expect_roots": 1,
@@ -782,7 +780,7 @@
     "tests/messages.rs": {
      "expect_roots": 1,
      "string_key_index": 13,
-     "value_tokens": 74
+     "value_tokens": 73
     },
     "tests/models_kept.rs": {
      "expect_roots": 1,
@@ -837,7 +835,7 @@
     "tests/typing.rs": {
      "expect_roots": 1,
      "string_key_index": 44,
-     "value_tokens": 66
+     "value_tokens": 64
     },
     "tests/typing_capture.rs": {
      "expect_roots": 1,
@@ -869,9 +867,9 @@
      "value_tokens": 32
     }
    },
-   "literal_compares": 250,
-   "string_key_index": 2809,
-   "value_tokens": 3721
+   "literal_compares": 248,
+   "string_key_index": 2808,
+   "value_tokens": 3697
   },
   "ks-ui": {
    "expect_roots": 1,

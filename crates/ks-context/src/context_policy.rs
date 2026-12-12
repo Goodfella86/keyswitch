@@ -271,6 +271,7 @@ pub struct EvidenceOptions<'a> {
     pub after_origin: AfterOrigin,
     pub identifiers: Option<&'a IdentifierLexicon>,
     pub inside: bool,
+    pub revisit: bool,
     pub before_origin: BeforeOrigin,
 }
 
@@ -283,6 +284,7 @@ impl Default for EvidenceOptions<'_> {
             after_origin: AfterOrigin::None,
             identifiers: None,
             inside: false,
+            revisit: false,
             before_origin: BeforeOrigin::Field,
         }
     }
@@ -417,6 +419,7 @@ fn evidence_for_decision_with_typos(
     evidence.source_opening = opens_sentences(&baseline.original, baseline.source_group);
     evidence.target_opening = opens_sentences(alternative, target_group);
     evidence.inside = options.inside;
+    evidence.revisit = options.revisit;
     evidence.before_origin = options.before_origin;
     Ok(evidence.finished())
 }
@@ -430,6 +433,8 @@ pub struct DecideOptions<'a> {
     pub boundary_text: &'a str,
     pub after_origin: AfterOrigin,
     pub inside: bool,
+    /// The engine asks again about a word it converted, its neighbour having gone the other way (`ContextEvidence.revisit`).
+    pub revisit: bool,
     pub before_origin: BeforeOrigin,
     pub typed_ahead: Option<&'a dyn Fn() -> String>,
 }
@@ -444,6 +449,7 @@ impl Default for DecideOptions<'_> {
             boundary_text: "",
             after_origin: AfterOrigin::None,
             inside: false,
+            revisit: false,
             before_origin: BeforeOrigin::Field,
             typed_ahead: None,
         }
@@ -629,6 +635,7 @@ impl ContextPolicy {
             after_origin: options.after_origin,
             identifiers: None,
             inside: options.inside,
+            revisit: options.revisit,
             before_origin: options.before_origin,
         };
         // `source_typo`/`target_typo` are only read by the unknown-token head (or a custom replay `answer` hook); skip

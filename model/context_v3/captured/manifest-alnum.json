@@ -1,0 +1,262 @@
+{
+ "schema_version": 3,
+ "columns": [
+  "count",
+  "original",
+  "alternative",
+  "source_group",
+  "trigger",
+  "baseline_convert",
+  "source_known",
+  "target_known",
+  "score_delta",
+  "literal_tail",
+  "boundary_text",
+  "after_origin",
+  "before_origin",
+  "source_typo",
+  "target_typo",
+  "source_opening",
+  "target_opening",
+  "inside",
+  "revisit",
+  "before",
+  "after",
+  "role",
+  "label"
+ ],
+ "sources": [
+  {
+   "file": "so-alnum-latin-train.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "20 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "recipe": {
+    "messages": "so-alnum-latin-train.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 20000,
+    "russian_share": 0.0,
+    "seed": "capture-alnum-latin-train",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5
+   },
+   "sha256": "dbb72b0bf1b95425503f9f623fd2aaa9b803497c6f1e57a6a13128a08c3fabdd",
+   "rows": 30997,
+   "unique": 16565
+  },
+  {
+   "file": "so-alnum-russian-train.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "recipe": {
+    "messages": "so-alnum-russian-train.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 12000,
+    "russian_share": 1.0,
+    "seed": "capture-alnum-russian-train",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5
+   },
+   "sha256": "af3a1fd3e4711ce1c3385f955bd437464c44329cb1d1677b611f06946ea71798",
+   "rows": 39259,
+   "unique": 14902
+  },
+  {
+   "file": "so-alnum-latin-dev.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "4 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "recipe": {
+    "messages": "so-alnum-latin-dev.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 4000,
+    "russian_share": 0.0,
+    "seed": "capture-alnum-latin-dev",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5
+   },
+   "sha256": "f3b4e9671d36fcf153d49a6f6dc4e1c542c56db74d961647fa305003b3cb1a76",
+   "rows": 6178,
+   "unique": 3366
+  },
+  {
+   "file": "so-alnum-russian-dev.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "recipe": {
+    "messages": "so-alnum-russian-dev.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 4000,
+    "russian_share": 1.0,
+    "seed": "capture-alnum-russian-dev",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5
+   },
+   "sha256": "d6928260a7b9f0521ba23244536e2b8042abafb031b3b764760619f42478da1c",
+   "rows": 10019,
+   "unique": 3842
+  },
+  {
+   "file": "so-alnum-latin-alone-train.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "20 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "recipe": {
+    "messages": "so-alnum-latin-train.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 20000,
+    "russian_share": 0.0,
+    "seed": "capture-alnum-latin-train-alone",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "start_wrong"
+    ],
+    "alone_share": 1.0
+   },
+   "sha256": "9a3bcea94df5d4b97845d1a0a65b0ca6651205b996cc4105544b2d22debbb772",
+   "rows": 18060,
+   "unique": 3787
+  },
+  {
+   "file": "so-alnum-russian-alone-train.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "recipe": {
+    "messages": "so-alnum-russian-train.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 12000,
+    "russian_share": 1.0,
+    "seed": "capture-alnum-russian-train-alone",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "start_wrong"
+    ],
+    "alone_share": 1.0
+   },
+   "sha256": "45192520cfe421d05179c18034f8be68af282259ffac4b4e4972f316098bf281",
+   "rows": 9751,
+   "unique": 1978
+  },
+  {
+   "file": "so-alnum-latin-alone-dev.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "4 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "recipe": {
+    "messages": "so-alnum-latin-dev.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 4000,
+    "russian_share": 0.0,
+    "seed": "capture-alnum-latin-dev-alone",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "start_wrong"
+    ],
+    "alone_share": 1.0
+   },
+   "sha256": "72463cc6a97500b6b9f55296923e2ba172811cc246140d0f0525805da445cf49",
+   "rows": 3620,
+   "unique": 1403
+  },
+  {
+   "file": "so-alnum-russian-alone-dev.jsonl.xz",
+   "weight": 1.0,
+   "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
+   "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "recipe": {
+    "messages": "so-alnum-russian-dev.jsonl.gz",
+    "kinds": [
+     "comment",
+     "title",
+     "prose"
+    ],
+    "count": 4000,
+    "russian_share": 1.0,
+    "seed": "capture-alnum-russian-dev-alone",
+    "questions": "alnum",
+    "modes": [
+     "correct",
+     "start_wrong"
+    ],
+    "alone_share": 1.0
+   },
+   "sha256": "e6460f67897e2a1c7992090d962f35dc6b988aec256b2613d206766660bdb04e",
+   "rows": 2467,
+   "unique": 874
+  }
+ ]
+}

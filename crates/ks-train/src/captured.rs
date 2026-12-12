@@ -18,10 +18,15 @@ use std::path::{Path, PathBuf};
 use ContextAction::{Convert, Keep, Suggest, Wait};
 
 const PLANNED_CONTEXT_WORD_MAX_CHARACTERS: usize = 3;
-const CAPTURED_COLUMNS: [&str; 21] = [
-    "count", "original", "alternative", "source_group", "trigger", "baseline_convert", "source_known", "target_known", "score_delta", "literal_tail", "boundary_text",
-    "after_origin", "source_typo", "target_typo", "source_opening", "target_opening", "inside", "before", "after", "role", "label",
-];
+/// The columns of a captured row of every schema: how often it was asked and the evidence up to how the word after it was
+/// given; the left context's origin, from schema 2; the rest of the evidence; whether the question is the engine's second
+/// about a word it converted (`ContextEvidence.revisit`), from schema 3; the text around the word and the label.
+const CAPTURED_LEADING_COLUMNS: [&str; 12] =
+    ["count", "original", "alternative", "source_group", "trigger", "baseline_convert", "source_known", "target_known", "score_delta", "literal_tail", "boundary_text", "after_origin"];
+const CAPTURED_BEFORE_ORIGIN_COLUMN: &str = "before_origin";
+const CAPTURED_EVIDENCE_COLUMNS: [&str; 5] = ["source_typo", "target_typo", "source_opening", "target_opening", "inside"];
+const CAPTURED_REVISIT_COLUMN: &str = "revisit";
+const CAPTURED_TRAILING_COLUMNS: [&str; 4] = ["before", "after", "role", "label"];
 
 #[derive(Clone, Debug)]
 pub struct CapturedSource {
@@ -31,23 +36,27 @@ pub struct CapturedSource {
     pub columns: Vec<String>,
 }
 
-fn columns_of(version: i64) -> Option<Vec<String>> {
-    let mut columns: Vec<String> = CAPTURED_COLUMNS.iter().map(|name| (*name).to_owned()).collect();
-    match version {
-        1 => Some(columns),
-        2 => {
-            let place = columns.iter().position(|name| name == "after_origin").expect("the column") + 1;
-            columns.insert(place, "before_origin".to_owned());
-            Some(columns)
-        }
-        _ => None,
-    }
+/// The columns a manifest of this schema lists, in the order of its rows; `None` for a schema no reader knows.
+#[must_use]
+pub fn captured_columns(version: i64) -> Option<Vec<String>> {
+    let (before_origin, revisit) = match version {
+        1 => (false, false),
+        2 => (true, false),
+        3 => (true, true),
+        _ => return None,
+    };
+    let mut columns: Vec<&str> = CAPTURED_LEADING_COLUMNS.to_vec();
+    columns.extend(before_origin.then_some(CAPTURED_BEFORE_ORIGIN_COLUMN));
+    columns.extend(CAPTURED_EVIDENCE_COLUMNS);
+    columns.extend(revisit.then_some(CAPTURED_REVISIT_COLUMN));
+    columns.extend(CAPTURED_TRAILING_COLUMNS);
+    Some(columns.into_iter().map(str::to_owned).collect())
 }
 
 /// `captured_sources`: the question files with their weights, each checked against its pinned SHA-256.
 pub fn captured_sources(manifest: &Path) -> Result<Vec<CapturedSource>, String> {
     let payload = read_json(manifest)?;
-    let columns = payload.get("schema_version").and_then(Value::as_i64).and_then(columns_of).ok_or("invalid captured question manifest")?;
+    let columns = payload.get("schema_version").and_then(Value::as_i64).and_then(captured_columns).ok_or("invalid captured question manifest")?;
     let listed: Vec<&str> = payload.get("columns").and_then(Value::as_array).map_or_default(|items| items.iter().filter_map(Value::as_str).collect());
     if listed != columns.iter().map(String::as_str).collect::<Vec<_>>() {
         return Err("invalid captured question manifest".to_owned());
@@ -129,7 +138,7 @@ pub fn captured_rows(source: &CapturedSource) -> Result<Vec<(ContextEvidence, us
         text_of("literal_tail").clone_into(&mut item.literal_tail);
         text_of("boundary_text").clone_into(&mut item.boundary_text);
         item.after_origin = after_origin_of(text_of("after_origin"));
-        if let Some(index) = positions.get("before_origin") {
+        if let Some(index) = positions.get(CAPTURED_BEFORE_ORIGIN_COLUMN) {
             item.before_origin = before_origin_of(values[*index].as_str().expect("a text column"));
         }
         item.source_typo = flag("source_typo");
@@ -137,6 +146,7 @@ pub fn captured_rows(source: &CapturedSource) -> Result<Vec<(ContextEvidence, us
         item.source_opening = flag("source_opening");
         item.target_opening = flag("target_opening");
         item.inside = flag("inside");
+        item.revisit = positions.contains_key(CAPTURED_REVISIT_COLUMN) && flag(CAPTURED_REVISIT_COLUMN);
         let label = ACTIONS.iter().position(|action| action.as_str() == text_of("label")).expect("a label");
         rows.push((item.finished(), label));
     }
@@ -187,7 +197,9 @@ pub fn captured_source_curriculum(tools: &Tools, source: &CapturedSource, option
         if crate::physical::translated(&item.original, item.source_group).is_err() {
             continue;
         }
-        let key = canonical_digest(&json!(["captured", name, item.original, item.source_group, item.trigger, item.literal_tail, item.boundary_text, item.after_origin.as_str(), item.field.before, item.field.after, item.field.role.as_str()]));
+        // A second question about a word the engine converted is keyed apart from the first about the same word.
+        let kind = if item.revisit { "captured revisit" } else { "captured" };
+        let key = canonical_digest(&json!([kind, name, item.original, item.source_group, item.trigger, item.literal_tail, item.boundary_text, item.after_origin.as_str(), item.field.before, item.field.after, item.field.role.as_str()]));
         ranked[usize::from(action == Convert)].push((key, item));
     }
     let [mut keeps_ranked, mut converts] = ranked;
@@ -238,6 +250,7 @@ pub fn captured_source_curriculum(tools: &Tools, source: &CapturedSource, option
         counts.add(labelled.as_str());
         let mut row = ActionRow::new(identifier, item.original.as_str(), item.source_group, field, static_trigger(&item.trigger), labelled, category.as_str(), item.boundary_text.as_str()).weighing(weight).originating(origin);
         row.literal_tail.clone_from(&item.literal_tail);
+        row.revisit = item.revisit;
         result.push(row);
     };
     for (key, item) in &converts {
@@ -262,6 +275,10 @@ struct CapturedOptions {
     wait_weight: f64,
     #[serde(default)]
     token_cap: i64,
+    /// The cap counts every frame of a token whatever its answer, so a token keeps the share of each answer it was typed
+    /// with (`а4` kept 172 times and converted 17 stays about ten to one), where a cap per answer leaves both at the cap.
+    #[serde(default)]
+    token_cap_whole: bool,
     #[serde(default)]
     captured: BTreeMap<String, Vec<[String; 2]>>,
 }
@@ -320,9 +337,12 @@ fn captured_head_frames(tools: &Tools, split: &str, options: &CapturedOptions, q
                 counts.add("skipped_planned_without_word");
                 continue;
             }
-            // The left context's origin joins the key only where it is a hypothesis.
+            // The left context's origin joins the key only where it is a hypothesis, and a second question about a word the
+            // engine converted is keyed apart from the first about the same word in the same text, which is framed as a
+            // word that waits for the next.
+            let kind = if item.revisit { format!("{category} revisit") } else { category.to_owned() };
             let mut key = vec![
-                json!(category), json!(name), json!(item.original), json!(item.source_group), json!(item.trigger), json!(item.literal_tail), json!(item.boundary_text),
+                json!(kind), json!(name), json!(item.original), json!(item.source_group), json!(item.trigger), json!(item.literal_tail), json!(item.boundary_text),
                 json!(origin.as_str()), json!(item.field.before), json!(item.field.after), json!(item.field.role.as_str()),
             ];
             if item.before_origin != BeforeOrigin::Field {
@@ -341,21 +361,30 @@ fn captured_head_frames(tools: &Tools, split: &str, options: &CapturedOptions, q
             let mut row = ActionRow::new(identifier, item.original.as_str(), item.source_group, field, static_trigger(&item.trigger), action, category, item.boundary_text.as_str()).weighing(mass).originating(origin);
             row.literal_tail.clone_from(&item.literal_tail);
             row.before_origin = item.before_origin;
+            row.revisit = item.revisit;
             rows.push(row);
+        }
+    }
+    let total = rows.len();
+    if token_cap != 0 {
+        // At most token_cap frames of one token with one answer, or of one token with token_cap_whole, in the order of their
+        // identifiers.
+        let mut taken: BTreeMap<(String, &'static str), i64> = BTreeMap::new();
+        rows.sort_by(|a, b| a.identifier.cmp(&b.identifier));
+        rows.retain(|row| {
+            let answer = if options.token_cap_whole { "" } else { row.action.as_str() };
+            let count = taken.entry((pystr::casefold(&row.original), answer)).or_insert(0);
+            *count += 1;
+            *count <= token_cap
+        });
+        // The frames of each answer the cap leaves: a recipe's convert_weight weighs the converted ones of TRAIN against
+        // the kept ones counted here.
+        for row in &rows {
+            counts.add(format!("after_cap:{}", row.action.as_str()));
         }
     }
     let mut report = json!({"frames": rows.len(), "by_file": counts.report(), "sample_weight": weight});
     if token_cap != 0 {
-        // At most token_cap frames of one token with one answer, in the order of their identifiers.
-        let mut taken: BTreeMap<(String, &'static str), i64> = BTreeMap::new();
-        let total = rows.len();
-        rows.sort_by(|a, b| a.identifier.cmp(&b.identifier));
-        rows.retain(|row| {
-            let count = taken.entry((pystr::casefold(&row.original), row.action.as_str())).or_insert(0);
-            *count += 1;
-            *count <= token_cap
-        });
-        report["frames"] = json!(rows.len());
         report["capped"] = json!(total - rows.len());
         report["token_cap"] = json!(token_cap);
     }

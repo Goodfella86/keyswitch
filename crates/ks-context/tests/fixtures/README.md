@@ -12,5 +12,8 @@ common word, with a letter before it and a space or a sign after it, are the Rus
 before. The `letter|` features of a one-letter token right after a Latin word or same-line numeric/version tokens are
 the Rust code's that replaced the shared lexical copy with compact, role-free, per-letter-unbiased evidence factored by
 `(after_origin, case, trusted_ru, clause_cyr)` (06.12.2026): 91 rows across `predict` (23), `predict_synthetic` (50) and
-`predict_decisions` (18), with zero non-`letter|` feature or question changes, written back the same way. Every other
+`predict_decisions` (18), with zero non-`letter|` feature or question changes, written back the same way. The `alnum|`
+features and the letters-and-digits question of a token of letters and digits are the Rust code's that added patterns,
+letter families, units after digits and earlier readings to the head (12.12.2026): 32 rows of `predict_synthetic`, with
+zero other feature, question or prediction changes, written back the same way. Every other
 row is still the Python's answer. A prediction is compared only while the installed pair is the one that answered it.

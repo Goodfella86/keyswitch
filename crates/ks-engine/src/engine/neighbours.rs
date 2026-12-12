@@ -655,8 +655,17 @@ impl EngineCore {
             field_override: field.clone(),
             boundary_text: &applied_boundary.character,
             after_origin: Self::neighbour_origin(&applied.replacement),
+            revisit: true,
             ..PolicyOptions::default()
         })?;
+        // The model's answer, whichever way it goes: the take-back alone does not tell a `keep` from an unsure `suggest`
+        // or `wait`, nor a word that opened its text from one inside a phrase, which the base model was taught apart.
+        technical_event!(
+            self.shared, "converted_word_revisited", "action": again.prediction.as_ref().map(|prediction| prediction.action.as_str()),
+            "score": again.prediction.as_ref().and_then(|prediction| logged(prediction.probability)),
+            "converts": again.decision.should_convert,
+            "opened_text": field.as_ref().is_none_or(|field| pystr::strip(&field.before).is_empty()),
+        );
         if again.decision.should_convert {
             return Ok(None);
         }
