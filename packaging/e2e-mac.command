@@ -4,6 +4,11 @@
 project="${0:A:h:h}"
 export KS_E2E_BINARY="$project/dist/macos-native/KeySwitch.app/Contents/MacOS/KeySwitch"
 export PATH="$HOME/.cargo/bin:$PATH"
+# A program built on Chromium, for the selection hotkeys where no program turned the accessibility tree on: "Chrome for
+# Testing" (https://googlechromelabs.github.io/chrome-for-testing/) unpacked into ~/ks-apps, or the one of a GitHub runner.
+for browser in "$HOME/ks-apps/Google Chrome for Testing.app" "/Applications/Google Chrome for Testing.app"; do
+    [[ -d "$browser" && -z "${KS_E2E_CHROMIUM:-}" ]] && export KS_E2E_CHROMIUM="$browser"
+done
 caffeinate -u -t 900 &
 keep_awake=$!
 cd "$project"

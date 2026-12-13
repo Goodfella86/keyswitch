@@ -680,9 +680,29 @@ fn pasteboard_text_now(limit_units: usize) -> (String, usize) {
     })
 }
 
+fn pasteboard_data_now(kind: &str) -> Option<Vec<u8>> {
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: messages to the shared pasteboard; the bytes are copied before the pool drains.
+        unsafe {
+            let data: Id = msg_send![general_pasteboard(), dataForType: string(kind)];
+            if data.is_null() {
+                return None;
+            }
+            let size: usize = msg_send![data, length];
+            let bytes: *const u8 = msg_send![data, bytes];
+            Some(if size == 0 { Vec::new() } else { std::slice::from_raw_parts(bytes, size).to_vec() })
+        }
+    })
+}
+
 impl MacPasteboardAPI for NativeMacAPI {
     fn pasteboard_text(&self, limit_units: usize) -> Option<(String, usize)> {
         MAIN_THREAD.call(move || Some(pasteboard_text_now(limit_units)), None, SELECTION_CLIPBOARD_TIMEOUT_SECONDS)
+    }
+
+    fn pasteboard_data(&self, kind: &str) -> Option<Vec<u8>> {
+        let kind = kind.to_owned();
+        MAIN_THREAD.call(move || pasteboard_data_now(&kind), None, SELECTION_CLIPBOARD_TIMEOUT_SECONDS)
     }
 
     fn pasteboard_change_count(&self) -> i64 {

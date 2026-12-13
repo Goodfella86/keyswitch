@@ -27,19 +27,22 @@ use ks_backend::{
     BackendError, BackendProbe, FocusInfo, InputBackend, Injection, KeyDisposition, KeyEvent, KeyFilter, KeyListener, RefusalReason,
     ScreenAnchor, SelectedText, SelectionError, SelectionRefused, TextExpansion,
 };
-use ks_config::selection_commands::caret_steps;
+use ks_config::constants::SELECTION_COMMAND_MAX_CHARACTERS;
+use ks_config::selection_commands::{SOURCE_CLIPBOARD, caret_steps};
 use ks_text::pystr;
 
 use crate::constants::{
-    BYTES_PER_MEBIBYTE, CLIPBOARD_SNAPSHOT_MAX_BYTES, CYRILLIC_CODEPOINT_RANGE, EVENT_SCROLL_WHEEL, EVENT_TAP_DISABLED_BY_TIMEOUT, EVENT_TAP_DISABLED_BY_USER_INPUT,
+    BYTES_PER_MEBIBYTE, CHROMIUM_CUSTOM_DATA_TYPE, CLIPBOARD_SNAPSHOT_MAX_BYTES, CYRILLIC_CODEPOINT_RANGE, EMPTY_SELECTION_MARK,
+    EVENT_SCROLL_WHEEL, EVENT_TAP_DISABLED_BY_TIMEOUT, EVENT_TAP_DISABLED_BY_USER_INPUT, FILE_URL_TYPE,
     KEYBOARD_LISTENER_START_TIMEOUT_SECONDS, KEYBOARD_LISTENER_STOP_TIMEOUT_SECONDS, LAYOUT_SWITCH_POLL_SECONDS,
     LAYOUT_SWITCH_TIMEOUT_SECONDS, MAC_ALT_KEYS, MAC_CONTROL_KEYS, MAC_DEVICE_FLAGS_MASK, MAC_MODIFIER_DEVICE_FLAGS,
-    MAC_MODIFIER_SHARED_FLAGS, MAC_SCRIPT_PROBE_KEYCODE, MAC_SHIFT_KEYS, MAC_SUPER_KEYS, MAC_VK_ANSI_V, MAC_VK_BACKSPACE,
+    MAC_MODIFIER_SHARED_FLAGS, MAC_SCRIPT_PROBE_KEYCODE, MAC_SHIFT_KEYS, MAC_SUPER_KEYS, MAC_VK_ANSI_C, MAC_VK_ANSI_V, MAC_VK_BACKSPACE,
     MAC_VK_CAPS_LOCK, MAC_VK_COMMAND, MAC_VK_CONTROL, MAC_VK_DOWN_ARROW, MAC_VK_END, MAC_VK_ESCAPE, MAC_VK_FORWARD_DELETE,
     MAC_VK_FUNCTION, MAC_VK_HELP, MAC_VK_HOME, MAC_VK_KEYPAD_ENTER, MAC_VK_LEFT_ARROW, MAC_VK_OPTION, MAC_VK_PAGE_DOWN,
     MAC_VK_PAGE_UP, MAC_VK_RETURN, MAC_VK_RIGHT_ARROW, MAC_VK_RIGHT_COMMAND, MAC_VK_RIGHT_CONTROL, MAC_VK_RIGHT_OPTION,
     MAC_VK_RIGHT_SHIFT, MAC_VK_SHIFT, MAC_VK_SPACE, MAC_VK_TAB, MAC_VK_UP_ARROW, MACOS_PASTE_RESTORE_DELAY_SECONDS,
-    MAC_TERMINAL_APPLICATIONS,
+    MAC_TERMINAL_APPLICATIONS, SELECTION_CLIPBOARD_POLL_SECONDS, SELECTION_CLIPBOARD_TIMEOUT_SECONDS,
+    SELECTION_WRITE_CONFIRM_SECONDS,
 };
 use crate::constants::{
     HEXADECIMAL, MAC_VK_F1, MAC_VK_F2, MAC_VK_F3, MAC_VK_F4, MAC_VK_F5, MAC_VK_F6, MAC_VK_F7, MAC_VK_F8, MAC_VK_F9, MAC_VK_F10,
@@ -62,6 +65,28 @@ fn not_expanded(message: impl Into<String>) -> MacBackendError {
 
 fn refused(reason: RefusalReason) -> SelectionError {
     SelectionRefused::new(reason).into()
+}
+
+/// Whether the window of `application` (its `localizedName`) is a terminal's (`MAC_TERMINAL_APPLICATIONS`).
+fn terminal_application(application: &str) -> bool {
+    let application = pystr::casefold(application);
+    MAC_TERMINAL_APPLICATIONS.iter().any(|name| application.contains(name))
+}
+
+/// Command held and `keycode` pressed under it: Cmd+C, Cmd+V.
+fn command_chord(keycode: u32) -> [NativeInput; 4] {
+    [
+        NativeInput::new(true, MAC_VK_COMMAND),
+        NativeInput { command: true, ..NativeInput::new(true, keycode) },
+        NativeInput { command: true, ..NativeInput::new(false, keycode) },
+        NativeInput::new(false, MAC_VK_COMMAND),
+    ]
+}
+
+/// Whether `data`, a page's own data of a copy (`CHROMIUM_CUSTOM_DATA_TYPE`), says that nothing was selected.
+fn says_nothing_was_selected(data: &[u8]) -> bool {
+    let mark: Vec<u8> = EMPTY_SELECTION_MARK.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    data.windows(mark.len()).any(|place| place == mark)
 }
 
 /// The engine speaks X11 key names on every platform; the Windows backend translates into the same vocabulary.
@@ -180,6 +205,8 @@ pub trait MacPasteboardAPI {
     /// The pasteboard's plain text (`NSPasteboardTypeString`) and its length in UTF-16 units: "" and 0 for a pasteboard with
     /// no text, "" for one longer than `limit_units`, which is not read; None when the main thread did not answer in time.
     fn pasteboard_text(&self, limit_units: usize) -> Option<(String, usize)>;
+    /// The pasteboard's data of the type `kind`; None where it holds none, or the main thread did not answer in time.
+    fn pasteboard_data(&self, kind: &str) -> Option<Vec<u8>>;
 }
 
 /// Answers on the tap's thread whether the window must not get the key.
@@ -603,8 +630,8 @@ impl InputBackend for MacBackend {
         true
     }
 
-    fn read_selection(&self, _application: &str, _window: i64) -> Result<SelectedText, SelectionError> {
-        self.inner.selection().read()
+    fn read_selection(&self, application: &str, _window: i64) -> Result<SelectedText, SelectionError> {
+        self.inner.read_selection(application)
     }
 
     fn replace_selection(&self, selected: &SelectedText, replacement: &str, final_group: Option<i32>) -> Result<bool, SelectionError> {
@@ -1054,8 +1081,7 @@ impl Inner {
         borrowed: &mut Option<(&'a dyn MacPasteboardAPI, PasteboardContents, i64)>,
     ) -> Result<(), MacBackendError> {
         let TextExpansion { erase, text, boundary, late, .. } = *expansion;
-        let application = pystr::casefold(&self.api.active_application());
-        if text.contains('\n') && MAC_TERMINAL_APPLICATIONS.iter().any(|name| application.contains(name)) {
+        if text.contains('\n') && terminal_application(&self.api.active_application()) {
             return Err(not_expanded("В окне терминала текст из нескольких строк не вставляется: строки выполнились бы как команды"));
         }
         let Some(board) = self.api.pasteboard() else {
@@ -1076,12 +1102,7 @@ impl Inner {
         let mut inputs: Vec<NativeInput> = (0..erase + usize::from(boundary.is_some()) + late.len())
             .flat_map(|_| [NativeInput::new(true, MAC_VK_BACKSPACE), NativeInput::new(false, MAC_VK_BACKSPACE)])
             .collect();
-        inputs.extend([
-            NativeInput::new(true, MAC_VK_COMMAND),
-            NativeInput { command: true, ..NativeInput::new(true, MAC_VK_ANSI_V) },
-            NativeInput { command: true, ..NativeInput::new(false, MAC_VK_ANSI_V) },
-            NativeInput::new(false, MAC_VK_COMMAND),
-        ]);
+        inputs.extend(command_chord(MAC_VK_ANSI_V));
         inputs.extend(boundary.iter().flat_map(|stroke| self.stroke_inputs(stroke, true, None)));
         // Typed again as the user's own input, as after a correction.
         inputs.extend(late.iter().flat_map(|stroke| self.stroke_inputs(stroke, false, None)));
@@ -1213,7 +1234,74 @@ impl Inner {
         lock(&self.selection_access).get_or_insert_with(|| Arc::from((self.selection_access_factory)())).clone()
     }
 
-    /// Write `replacement` over the selection through the accessibility tree, then select it back.
+    /// The selected text: through the accessibility tree where the program tells it, through the pasteboard where it does
+    /// not. A terminal keeps out of both (`MAC_TERMINAL_APPLICATIONS`).
+    fn read_selection(&self, application: &str) -> Result<SelectedText, SelectionError> {
+        if terminal_application(application) {
+            return Err(refused(RefusalReason::Terminal));
+        }
+        match self.selection().read()? {
+            Some(selected) => Ok(selected),
+            None => self.copied_selection(),
+        }
+    }
+
+    /// Copy the selection with Cmd+C and give the pasteboard back what it held.
+    ///
+    /// The copy is waited for by the pasteboard's change count: no change in time means nothing was selected, and the
+    /// pasteboard is untouched then. The count moves when the program empties the pasteboard, a moment before its text is
+    /// there, so the text is waited for too. A pasteboard that cannot be put back as it was is not borrowed at all; one that
+    /// could not be put back after the copy is an error the status line reports, since the user's data is no longer on it.
+    fn copied_selection(&self) -> Result<SelectedText, SelectionError> {
+        let Some(board) = self.api.pasteboard() else {
+            return Err(refused(RefusalReason::Unsupported));
+        };
+        let saved = board.read_pasteboard(CLIPBOARD_SNAPSHOT_MAX_BYTES);
+        if !saved.complete {
+            return Err(refused(RefusalReason::ClipboardUnrestorable));
+        }
+        let _inject_inner = lock(&self.inject_lock);
+        if self.pointer_or_focus_moved() {
+            return Err(refused(RefusalReason::FocusChanged));
+        }
+        let before = board.pasteboard_change_count();
+        if before < 0 {
+            // The main thread did not answer: a copy could not be told from what is there.
+            return Err(refused(RefusalReason::ClipboardBusy));
+        }
+        self.post_exact(&command_chord(MAC_VK_ANSI_C))?;
+        let deadline = self.clock.monotonic() + SELECTION_CLIPBOARD_TIMEOUT_SECONDS;
+        // Two UTF-16 units to a character at most: a text of more is over the limit whatever it holds, and is not read.
+        let limit = (SELECTION_COMMAND_MAX_CHARACTERS + 1) * 2;
+        let (mut copied, mut changed) = (None, false);
+        while copied.is_none() && self.clock.monotonic() < deadline {
+            self.clock.sleep(SELECTION_CLIPBOARD_POLL_SECONDS);
+            changed = changed || board.pasteboard_change_count() > before;
+            if changed {
+                copied = board.pasteboard_text(limit).filter(|(_, units)| *units > 0);
+            }
+        }
+        if !changed {
+            return Err(refused(RefusalReason::NoSelection));
+        }
+        let files = board.pasteboard_data(FILE_URL_TYPE).is_some();
+        let nothing_selected = board.pasteboard_data(CHROMIUM_CUSTOM_DATA_TYPE).is_some_and(|data| says_nothing_was_selected(&data));
+        if !board.write_pasteboard(&saved) {
+            return Err(failed("Буфер обмена не удалось вернуть: в нём осталось скопированное выделение").into());
+        }
+        match copied {
+            // Files chosen in a list are no text, though their names come along as one.
+            Some(_) if files => Err(refused(RefusalReason::Unsupported)),
+            Some((text, units)) if !nothing_selected => {
+                if units > limit { Err(refused(RefusalReason::TooLong)) } else { Ok(SelectedText { text, source: SOURCE_CLIPBOARD.to_owned() }) }
+            }
+            // A picture, or the line of the caret an editor copies when nothing is selected.
+            _ => Err(refused(RefusalReason::NoSelection)),
+        }
+    }
+
+    /// Write `replacement` over the selection through the accessibility tree, then select it back. A selection that was
+    /// copied (`copied_selection`) is pasted over: its program tells nothing of the field.
     ///
     /// A field that keeps the replacement selected needs nothing more; one that leaves the caret right after it gets
     /// Shift+Left as many times as the result has characters. The layout moves to `final_group` afterwards.
@@ -1224,10 +1312,15 @@ impl Inner {
             return Err(refused(RefusalReason::FocusChanged));
         }
         let access = self.selection();
-        let where_ = match access.replace(&selected.text, replacement) {
-            Ok(after) => after,
-            Err(SelectionError::Refused(refusal)) if refusal.reason == RefusalReason::NotSettable => self.pasted(&*access, &selected.text, replacement)?,
-            Err(error) => return Err(error),
+        let where_ = if selected.source == SOURCE_CLIPBOARD {
+            self.pasted(None, &selected.text, replacement)?
+        } else {
+            match access.replace(&selected.text, replacement) {
+                Ok(SelectionAfter::Unchanged) => self.written_or_pasted(&*access, &selected.text, replacement)?,
+                Ok(after) => after,
+                Err(SelectionError::Refused(refusal)) if refusal.reason == RefusalReason::NotSettable => self.pasted(Some(&*access), &selected.text, replacement)?,
+                Err(error) => return Err(error),
+            }
         };
         let mut reselected = where_ == SelectionAfter::Kept;
         if where_ == SelectionAfter::CaretAfter
@@ -1248,13 +1341,32 @@ impl Inner {
         Ok(reselected)
     }
 
+    /// After a field took the writing of its selection and still showed the old one: look again for
+    /// `SELECTION_WRITE_CONFIRM_SECONDS`, and paste `replacement` if the old selection is still there.
+    fn written_or_pasted(&self, access: &dyn SelectionAccess, selected: &str, replacement: &str) -> Result<SelectionAfter, SelectionError> {
+        let Ok(before) = access.selected_range(selected) else {
+            return Ok(SelectionAfter::Unknown);
+        };
+        let deadline = self.clock.monotonic() + SELECTION_WRITE_CONFIRM_SECONDS;
+        while self.clock.monotonic() < deadline {
+            self.clock.sleep(SELECTION_CLIPBOARD_POLL_SECONDS);
+            if access.selected_range(selected).ok() != Some(before) {
+                return Ok(selection_after(before, access.caret_range(), replacement));
+            }
+        }
+        self.pasted(Some(access), selected, replacement)
+    }
+
     /// Paste `replacement` over the selection with Cmd+V where the field does not let it be written, and give the pasteboard
     /// back what it held.
     ///
     /// A pasteboard that cannot be put back as it was is not borrowed at all. The user's pasteboard is restored
     /// `MACOS_PASTE_RESTORE_DELAY_SECONDS` after the keys, and only while it still holds the replacement: anything copied
     /// meanwhile is the user's. One that could not be put back is an error the status line reports.
-    fn pasted(&self, access: &dyn SelectionAccess, selected: &str, replacement: &str) -> Result<SelectionAfter, SelectionError> {
+    ///
+    /// Without `access` the program tells nothing of its field: a paste leaves the caret after the text, and by the time the
+    /// pasteboard is given back the text is in.
+    fn pasted(&self, access: Option<&dyn SelectionAccess>, selected: &str, replacement: &str) -> Result<SelectionAfter, SelectionError> {
         let Some(board) = self.api.pasteboard() else {
             return Err(refused(RefusalReason::NotSettable));
         };
@@ -1262,15 +1374,13 @@ impl Inner {
         if !saved.complete {
             return Err(refused(RefusalReason::ClipboardUnrestorable));
         }
-        let before = access.selected_range(selected)?;
+        let before = match access {
+            Some(access) => access.selected_range(selected)?,
+            None => None,
+        };
         let ours = board.put_text(replacement);
         let pasted = if ours.is_none() { Err(failed("macOS не положила текст в буфер обмена")) } else {
-            let outcome = self.post_exact(&[
-                NativeInput::new(true, MAC_VK_COMMAND),
-                NativeInput { command: true, ..NativeInput::new(true, MAC_VK_ANSI_V) },
-                NativeInput { command: true, ..NativeInput::new(false, MAC_VK_ANSI_V) },
-                NativeInput::new(false, MAC_VK_COMMAND),
-            ]);
+            let outcome = self.post_exact(&command_chord(MAC_VK_ANSI_V));
             if outcome.is_ok() {
                 self.clock.sleep(MACOS_PASTE_RESTORE_DELAY_SECONDS);
             }
@@ -1281,7 +1391,7 @@ impl Inner {
         if !restored {
             return Err(failed("Буфер обмена не удалось вернуть: в нём остался вставленный текст").into());
         }
-        Ok(selection_after(before, access.caret_range(), replacement))
+        Ok(access.map_or(SelectionAfter::CaretAfter, |access| selection_after(before, access.caret_range(), replacement)))
     }
 
     fn switch_group_confirmed(&self, group: i32) -> Result<(), MacBackendError> {

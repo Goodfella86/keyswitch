@@ -76,6 +76,7 @@ mod scenario {
         static kCGWindowLayer: *const c_void;
         static kCGWindowBounds: *const c_void;
         fn CGEventSourceCreate(state: i32) -> *const c_void;
+        fn CGEventSourceFlagsState(state: i32) -> u64;
         fn CGEventCreateKeyboardEvent(source: *const c_void, keycode: u16, down: bool) -> *const c_void;
         fn CGEventCreateMouseEvent(source: *const c_void, kind: u32, position: CGPoint, button: u32) -> *const c_void;
         fn CGEventPost(tap: u32, event: *const c_void);
@@ -120,6 +121,9 @@ mod scenario {
     /// `kCGEventFlagsChanged`.
     const FLAGS_CHANGED: u32 = 12;
     const NO_FLAGS: u64 = 0;
+    /// `kCGEventSourceStateCombinedSessionState`, and the flags of Shift, Control, Option, Command and Fn.
+    const COMBINED_SESSION_STATE: i32 = 0;
+    const HELD_FLAGS: u64 = 0x0002_0000 | 0x0004_0000 | 0x0008_0000 | 0x0010_0000 | 0x0080_0000;
     /// `kVK_F13`: the pause hotkey of this test.
     const F13: u16 = 0x69;
     const KEY_PAUSE: Duration = Duration::from_millis(50);
@@ -134,6 +138,11 @@ mod scenario {
         ('а', 'f'), ('п', 'g'), ('р', 'h'), ('о', 'j'), ('л', 'k'), ('д', 'l'), ('я', 'z'), ('ч', 'x'), ('с', 'c'), ('м', 'v'), ('и', 'b'), ('т', 'n'), ('ь', 'm'),
     ];
     const SENTINEL: &str = "KSProbe-pasteboard-sentinel";
+    const EDITOR: &str = "TextEdit";
+    /// `kVK_RightArrow`.
+    const RIGHT_ARROW: u16 = 0x7C;
+    /// A page is loaded and its field has the caret.
+    const PAGE_OPENS: Duration = Duration::from_secs(8);
     const RETURN: u16 = 0x24;
     /// `kCGEventLeftMouseDown`, `kCGEventLeftMouseUp`, `kCGMouseButtonLeft`.
     const MOUSE_DOWN: u32 = 1;
@@ -221,22 +230,28 @@ mod scenario {
         backend: Arc<MacBackend>,
         document: String,
         failures: std::cell::RefCell<Vec<String>>,
+        /// The program the keys go to: `TextEdit`, and the browser while `selection_in_a_browser` runs.
+        front: std::cell::RefCell<String>,
         /// The process of the program under test, and its data folder.
         program: Cell<i32>,
         data: std::cell::RefCell<PathBuf>,
     }
 
     impl Driver {
-        /// Stops the run unless `TextEdit` is in front: no key may reach another program.
+        /// Stops the run unless the program under the keys is in front: no key may reach another one.
         fn guard(&self) -> Result<(), String> {
+            let front = self.front.borrow().clone();
             for _ in 0..FRONT_ATTEMPTS {
-                if frontmost_application().1 == "TextEdit" {
+                if frontmost_application().1 == front {
                     return Ok(());
                 }
-                let _ = Command::new("open").args(["-a", "TextEdit", &self.document]).status();
-                std::thread::sleep(Duration::from_secs(2));
+                if front == EDITOR {
+                    let _ = Command::new("open").args(["-a", EDITOR, &self.document]).status();
+                }
+                // The system tells this process of a change of the program in front through its run loop.
+                pump(2.0);
             }
-            Err(format!("TextEdit is not in front: {:?}", frontmost_application()))
+            Err(format!("{front} is not in front: {:?}", frontmost_application()))
         }
 
         fn key(&self, code: u16, down: bool) -> Result<(), String> {
@@ -370,11 +385,16 @@ mod scenario {
     /// A window as the window server lists it: the corner is the top left one, in the coordinates of Quartz.
     #[derive(Clone, Copy, Debug)]
     struct Window {
+        owner: i32,
         layer: i32,
         frame: Frame,
     }
 
     fn windows_of(process: i32) -> Vec<Window> {
+        windows_on_screen().into_iter().filter(|window| window.owner == process).collect()
+    }
+
+    fn windows_on_screen() -> Vec<Window> {
         let mut found = Vec::new();
         // SAFETY: the list is released below and its entries read only before that; the numbers and the rectangle are
         // written by the calls.
@@ -387,13 +407,10 @@ mod scenario {
                 let entry = CFArrayGetValueAtIndex(list, index);
                 let (mut owner, mut layer) = (0_i32, 0_i32);
                 CFNumberGetValue(CFDictionaryGetValue(entry, kCGWindowOwnerPID), NUMBER_SINT32, (&raw mut owner).cast());
-                if owner != process {
-                    continue;
-                }
                 CFNumberGetValue(CFDictionaryGetValue(entry, kCGWindowLayer), NUMBER_SINT32, (&raw mut layer).cast());
                 let mut bounds = CGRect::default();
                 if CGRectMakeWithDictionaryRepresentation(CFDictionaryGetValue(entry, kCGWindowBounds), &raw mut bounds) {
-                    found.push(Window { layer, frame: Frame { x: bounds.origin.x, y: bounds.origin.y, width: bounds.width, height: bounds.height } });
+                    found.push(Window { owner, layer, frame: Frame { x: bounds.origin.x, y: bounds.origin.y, width: bounds.width, height: bounds.height } });
                 }
             }
             CFRelease(list);
@@ -406,8 +423,24 @@ mod scenario {
         windows_of(process).into_iter().find(|window| window.layer == FLOATING_LAYER && (window.frame.width - f64::from(HINT_CARD_WIDTH_PIXELS)).abs() < 2.0).map(|window| window.frame)
     }
 
+    /// The window of the program's menu bar item: its own, or, since macOS 26 gives the windows of all items to the Control
+    /// Center, the one around the button the program's accessibility tree names.
     fn status_item_window(process: i32) -> Option<Frame> {
-        windows_of(process).into_iter().find(|window| window.layer == STATUS_ITEM_LAYER).map(|window| window.frame)
+        let mut items: Vec<Window> = windows_on_screen().into_iter().filter(|window| window.layer == STATUS_ITEM_LAYER).collect();
+        if let Some(own) = items.iter().find(|window| window.owner == process) {
+            return Some(own.frame);
+        }
+        // SAFETY: creates a reference kept for the short life of this test.
+        let application = unsafe { AXUIElementCreateApplication(process) }.to::<usize>();
+        let bar = ax_attribute(application, "AXExtrasMenuBar");
+        if bar.is_null() {
+            return None;
+        }
+        let button = ax_elements(bar.to::<usize>(), "AXChildren").into_iter().find_map(ax_frame)?;
+        let center = button.x + button.width / 2.0;
+        println!("the button of the item is {button:?}, the windows of items are {items:?}");
+        items.retain(|window| window.frame.x <= center && center <= window.frame.right());
+        items.into_iter().map(|window| window.frame).min_by(|one, other| one.width.total_cmp(&other.width))
     }
 
     /// Over the caret's character, right above its line or, with no room left there, right under it.
@@ -712,12 +745,12 @@ mod scenario {
     }
 
     fn pasteboard() -> String {
-        Command::new("pbpaste").output().map_or_else(|_| String::new(), |output| String::from_utf8_lossy(&output.stdout).into_owned())
+        Command::new("pbpaste").env("LC_CTYPE", "UTF-8").output().map_or_else(|_| String::new(), |output| String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
     fn set_pasteboard(text: &str) -> Result<(), String> {
         use std::io::Write;
-        let mut child = Command::new("pbcopy").stdin(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
+        let mut child = Command::new("pbcopy").env("LC_CTYPE", "UTF-8").stdin(Stdio::piped()).spawn().map_err(|error| error.to_string())?;
         child.stdin.as_mut().ok_or("no input")?.write_all(text.as_bytes()).map_err(|error| error.to_string())?;
         child.wait().map_err(|error| error.to_string())?;
         Ok(())
@@ -828,6 +861,84 @@ mod scenario {
             let group = driver.group();
             driver.check(&format!("selection {name}"), after == want && kept && want_group.is_none_or(|wanted| wanted == group), &format!("{before:?} became {after:?}, pasteboard kept: {kept}, group {group}"));
         }
+        Ok(())
+    }
+
+    /// The selection hotkeys in a browser, whose accessibility tree is off until an assistive program asks for it: nothing
+    /// is told of the field then, and the selection goes through the pasteboard, which the user gets back. The second run
+    /// has the tree on. `KS_E2E_CHROMIUM` names the application, a Chrome or another program built on Chromium.
+    fn selection_in_a_browser(driver: &Driver, root: &Path) -> Result<(), String> {
+        let Some(browser) = std::env::var_os("KS_E2E_CHROMIUM").map(PathBuf::from) else {
+            println!("SKIP selection in a browser: KS_E2E_CHROMIUM is not set");
+            return Ok(());
+        };
+        let name = browser.file_stem().ok_or("the browser has no name")?.to_string_lossy().into_owned();
+        let page = root.join("field.html");
+        std::fs::write(&page, "<!doctype html><meta charset=utf-8><title>field</title><textarea id=a rows=4 cols=40></textarea><script>a.focus()</script>").map_err(|error| error.to_string())?;
+        for (tree, flags) in [("tree off", &[][..]), ("tree on", &["--force-renderer-accessibility"][..])] {
+            let profile = root.join(format!("browser {tree}"));
+            let status = Command::new("open").arg("-n").arg("-a").arg(&browser).arg("--args").arg(format!("--user-data-dir={}", profile.display())).args(["--no-first-run", "--no-default-browser-check", "--use-mock-keychain"]).args(flags).arg(format!("--app=file://{}", page.display())).status();
+            status.map_err(|error| error.to_string())?;
+            std::thread::sleep(PAGE_OPENS);
+            driver.front.replace(name.clone());
+            let outcome = browser_selections(driver, tree);
+            // Not asked to quit: it would stay in front of the editor for as long as it takes to close.
+            let _ = Command::new("pkill").args(["-9", "-f"]).arg(&profile).status();
+            driver.front.replace(EDITOR.to_owned());
+            std::thread::sleep(Duration::from_secs(2));
+            outcome?;
+        }
+        Ok(())
+    }
+
+    fn browser_selections(driver: &Driver, tree: &str) -> Result<(), String> {
+        const TRANSLITERATED: &str = "Shchuka";
+        // The second press of a hotkey works only where the first one left its result selected.
+        const CASES: [(&str, &str, &[char], &str, Option<i32>); 5] = [
+            ("layout", "ghbdtn vbh", &['l'], "привет мир", Some(1)),
+            ("layout back", "руддщ цщкдв", &['l'], "hello world", Some(0)),
+            ("case", "привет мир", &['u'], "ПРИВЕТ МИР", None),
+            ("case, pressed twice", "привет мир", &['u', 'u'], "Привет Мир", None),
+            ("translit", "Щука", &['t'], TRANSLITERATED, None),
+        ];
+        // Read as a person would: the whole field copied.
+        let whole = || -> Result<String, String> {
+            set_pasteboard("")?;
+            driver.chord('a', &[COMMAND])?;
+            driver.chord('c', &[COMMAND])?;
+            std::thread::sleep(Duration::from_millis(400));
+            Ok(pasteboard())
+        };
+        for (name, text, presses, want, want_group) in CASES {
+            driver.select(0)?;
+            set_pasteboard(text)?;
+            driver.chord('a', &[COMMAND])?;
+            driver.chord('v', &[COMMAND])?;
+            std::thread::sleep(Duration::from_millis(400));
+            driver.chord('a', &[COMMAND])?;
+            set_pasteboard(SENTINEL)?;
+            for letter in presses {
+                driver.chord(*letter, &[CONTROL, OPTION])?;
+                std::thread::sleep(SETTLED);
+            }
+            let (kept, group) = (pasteboard() == SENTINEL, driver.group());
+            // The result is selected back with Shift and the arrow, a key that can leave Fn held: Fn+E opens the emoji then.
+            // SAFETY: takes the state by value.
+            let held = unsafe { (CGEventSourceFlagsState(COMBINED_SESSION_STATE) | CGEventSourceFlagsState(HID_SYSTEM_STATE)) & HELD_FLAGS };
+            driver.check(&format!("no modifier left held in a browser, {tree}, {name}"), held == NO_FLAGS, &format!("{held:#x}"));
+            let after = whole()?;
+            driver.check(&format!("selection in a browser, {tree}, {name}"), after == want && kept && want_group.is_none_or(|wanted| wanted == group), &format!("the field holds {after:?}, pasteboard kept: {kept}, group {group}"));
+        }
+        driver.key(RIGHT_ARROW, true)?;
+        driver.key(RIGHT_ARROW, false)?;
+        // An arrow leaves the Fn flag set, as a function key does.
+        driver.release_modifiers()?;
+        set_pasteboard(SENTINEL)?;
+        driver.chord('l', &[CONTROL, OPTION])?;
+        std::thread::sleep(SETTLED);
+        let kept = pasteboard() == SENTINEL;
+        let after = whole()?;
+        driver.check(&format!("nothing selected in a browser, {tree}"), after == TRANSLITERATED && kept, &format!("the field holds {after:?}, pasteboard kept: {kept}"));
         Ok(())
     }
 
@@ -1002,12 +1113,13 @@ mod scenario {
         // SAFETY: takes the state by value.
         let source = unsafe { CGEventSourceCreate(HID_SYSTEM_STATE) };
         let backend = Arc::new(MacBackend::new(Some(Arc::new(NativeMacAPI::new()))).map_err(|error| format!("{error:?}"))?);
-        let driver = Driver { source, ax: NativeAccessibility::new(), backend, document, failures: std::cell::RefCell::default(), program: Cell::new(program_id(&child)), data: std::cell::RefCell::new(root.join("data")) };
+        let driver = Driver { source, ax: NativeAccessibility::new(), backend, document, failures: std::cell::RefCell::default(), front: std::cell::RefCell::new(EDITOR.to_owned()), program: Cell::new(program_id(&child)), data: std::cell::RefCell::new(root.join("data")) };
         let outcome = (|| -> Result<(), String> {
             driver.release_modifiers()?;
             typing(&driver)?;
             remembered_word(&driver, &root)?;
             selection(&driver)?;
+            selection_in_a_browser(&driver, &root)?;
             abbreviations(&driver)?;
             words(&driver)?;
             conversion(&driver)?;

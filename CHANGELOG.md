@@ -7,6 +7,12 @@ All notable changes to KeySwitch are documented in this file.
 - A sign typed after an English word of a Russian sentence stays the sign of the Russian layout when the word is converted: `запись в ьз4? проверь` is `запись в mp4? проверь` (it became `mp4&`), `выложил на пшерги.` `выложил на github.` (`github/`), `ставь вщслук: он проще` `ставь docker: он проще` (`docker^`), `нужен вщслук; потом база` `нужен docker; потом база` (`docker$`). A slash that goes on into a path stays a slash (`ыкс.ьфшт` is `src/main`).
 - A hotkey in the settings may name its keys `Option`, `Opt`, `Command`, `Cmd` and `Win`. The README names the hotkeys of a Mac `Control+Option+L`, and the settings took such a name for a second key and refused it.
 
+## 0.82.1 — 2026-12-13
+
+- macOS: the commands for selected text (change the layout, the case, transliterate) work in Chrome, Firefox and the programs built on Electron, such as VS Code and Claude. Those programs do not tell macOS what is in focus or what is selected, and KeySwitch refused there with «Выделение не прочитано: программа не сообщает выделенный текст». The selection is now copied with `Cmd+C`, the result is pasted with `Cmd+V` and selected again, and the clipboard gets back what it held. With nothing selected nothing changes: the line of the caret VS Code copies then is not taken for a selection (#79).
+- macOS: in Chrome with its accessibility tree on, the same commands reported success, switched the layout and left the text as it was: Chrome answers that the text was written and writes nothing. The field is looked at again now, and the result is pasted where nothing changed.
+- macOS: in a terminal (Terminal, iTerm2, Warp and others) the commands for selected text are refused, as on Windows. A selection there is of text already printed, and the result went into the command line.
+
 ## 0.82.0 — 2026-12-13
 
 - A new context model: `context-v3-06ca5ad8ca8f` replaces `context-v3-c16dd6e10152`. Its head for tokens of letters and digits was fitted again; every other weight is the one of 0.81.0, and the prefix and layout-intent models stay `prefix-v5-daeb02b15087` and `intent-v1-8bccdf50b028`.

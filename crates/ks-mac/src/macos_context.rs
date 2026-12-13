@@ -24,6 +24,10 @@ pub const COMBO_BOX_ROLE: &str = "AXComboBox";
 pub const SECURE_TEXT_FIELD_SUBROLE: &str = "AXSecureTextField";
 pub const SEARCH_FIELD_SUBROLE: &str = "AXSearchField";
 pub const SELECTED_TEXT_ATTRIBUTE: &str = "AXSelectedText";
+/// What a program names as the focused element while it keeps its accessibility tree off: the frame around the field and not
+/// the field. Firefox names its window, VS Code now and then a group; Chrome and other Electron programs name nothing at
+/// all. A web area is not here: a program that names one has its tree on, and a field in focus would be named itself.
+const FRAME_ROLES: [&str; 3] = ["AXWindow", "AXGroup", "AXUnknown"];
 
 /// What the engine calls the kind of field it is correcting in, for the roles the reader reads at all.
 #[must_use]
@@ -155,6 +159,8 @@ impl<A: AccessibilityAPI> ManagedFieldReader for MacFieldReader<A> {
 pub enum SelectionAfter {
     Kept,
     CaretAfter,
+    /// The field took the writing and shows the old text selected, where it was: nothing was written, or not yet.
+    Unchanged,
     Unknown,
 }
 
@@ -185,14 +191,18 @@ fn refused(reason: RefusalReason) -> SelectionError {
 /// written as it is. A field that does not let it be written (Electron and Qt fields often) is refused here as not
 /// settable, before anything is written, and the backend pastes instead.
 pub trait SelectionAccess: Send + Sync {
-    fn read(&self) -> Result<SelectedText, SelectionError>;
+    /// The selection; None where the program does not tell what is in focus or what is selected in it, as Chrome, Firefox
+    /// and the Electron programs do not until an assistive program turns their accessibility tree on: the backend copies
+    /// the selection instead. An element that holds no text (a button, a list) is refused.
+    fn read(&self) -> Result<Option<SelectedText>, SelectionError>;
     /// The range of the selection, if the focused field still shows `selected` selected (else `focus_changed`).
     fn selected_range(&self, selected: &str) -> Result<Option<(i64, i64)>, SelectionError>;
     /// The selected range of the focused field now, or None where none is told.
     fn caret_range(&self) -> Option<(i64, i64)>;
     /// Write `replacement` over the selection, if the focused field still shows `selected` selected, and say where the
     /// selection stands then. A field that does not let the selection be written is refused as not settable; one that
-    /// cannot be settled before writing changes nothing.
+    /// cannot be settled before writing changes nothing. A field may say that the text was written and change nothing, as
+    /// Chrome's do: `SelectionAfter::Unchanged`.
     fn replace(&self, selected: &str, replacement: &str) -> Result<SelectionAfter, SelectionError>;
 }
 
@@ -205,10 +215,11 @@ impl<A: SelectionAccessibilityAPI> MacSelectionAccess<A> {
         MacSelectionAccess { api }
     }
 
-    fn with_focused<T>(&self, missing: RefusalReason, action: impl FnOnce(usize) -> Result<T, SelectionError>) -> Result<T, SelectionError> {
+    /// What `action` makes of the focused element, or `missing` where none is named.
+    fn with_focused<T>(&self, missing: Result<T, SelectionError>, action: impl FnOnce(usize) -> Result<T, SelectionError>) -> Result<T, SelectionError> {
         let element = self.api.focused_element();
         if element == 0 {
-            return Err(refused(missing));
+            return missing;
         }
         let result = action(element);
         self.api.release(element);
@@ -217,27 +228,29 @@ impl<A: SelectionAccessibilityAPI> MacSelectionAccess<A> {
 }
 
 impl<A: SelectionAccessibilityAPI + Send + Sync> SelectionAccess for MacSelectionAccess<A> {
-    fn read(&self) -> Result<SelectedText, SelectionError> {
-        self.with_focused(RefusalReason::Unsupported, |element| {
+    fn read(&self) -> Result<Option<SelectedText>, SelectionError> {
+        self.with_focused(Ok(None), |element| {
             let role = self.api.string_attribute(element, ROLE_ATTRIBUTE).unwrap_or_default();
             if field_role(&role).is_none() {
-                return Err(refused(RefusalReason::Unsupported));
+                return if FRAME_ROLES.contains(&role.as_str()) { Ok(None) } else { Err(refused(RefusalReason::Unsupported)) };
             }
             if self.api.string_attribute(element, SUBROLE_ATTRIBUTE).unwrap_or_default() == SECURE_TEXT_FIELD_SUBROLE {
                 return Err(refused(RefusalReason::SensitiveField));
             }
             let Some(text) = self.api.string_attribute(element, SELECTED_TEXT_ATTRIBUTE) else {
-                return Err(refused(RefusalReason::Unsupported));
+                // Safari has no text to tell of an editable block with nothing selected, and an empty range.
+                let empty = self.api.range_attribute(element, SELECTED_RANGE_ATTRIBUTE).is_some_and(|(_, length)| length == 0);
+                return if empty { Err(refused(RefusalReason::NoSelection)) } else { Ok(None) };
             };
             if text.is_empty() {
                 return Err(refused(RefusalReason::NoSelection));
             }
-            Ok(SelectedText { text, source: SOURCE_AX.to_owned() })
+            Ok(Some(SelectedText { text, source: SOURCE_AX.to_owned() }))
         })
     }
 
     fn selected_range(&self, selected: &str) -> Result<Option<(i64, i64)>, SelectionError> {
-        self.with_focused(RefusalReason::FocusChanged, |element| {
+        self.with_focused(Err(refused(RefusalReason::FocusChanged)), |element| {
             if self.api.string_attribute(element, SELECTED_TEXT_ATTRIBUTE).as_deref() != Some(selected) {
                 return Err(refused(RefusalReason::FocusChanged));
             }
@@ -256,7 +269,7 @@ impl<A: SelectionAccessibilityAPI + Send + Sync> SelectionAccess for MacSelectio
     }
 
     fn replace(&self, selected: &str, replacement: &str) -> Result<SelectionAfter, SelectionError> {
-        self.with_focused(RefusalReason::FocusChanged, |element| {
+        self.with_focused(Err(refused(RefusalReason::FocusChanged)), |element| {
             if self.api.string_attribute(element, SELECTED_TEXT_ATTRIBUTE).as_deref() != Some(selected) {
                 return Err(refused(RefusalReason::FocusChanged));
             }
@@ -267,6 +280,9 @@ impl<A: SelectionAccessibilityAPI + Send + Sync> SelectionAccess for MacSelectio
                 return Err(refused(RefusalReason::NotSettable));
             }
             let after = self.api.range_attribute(element, SELECTED_RANGE_ATTRIBUTE);
+            if after == before && self.api.string_attribute(element, SELECTED_TEXT_ATTRIBUTE).as_deref() == Some(selected) {
+                return Ok(SelectionAfter::Unchanged);
+            }
             Ok(selection_after(before, after, replacement))
         })
     }
@@ -289,6 +305,8 @@ mod tests {
         released: Mutex<Vec<usize>>,
         written: Mutex<Vec<String>>,
         refuses_writes: bool,
+        /// A written text is shown selected in place of the old one.
+        shows_writes: bool,
     }
 
     impl AccessibilityAPI for &FakeTree {
@@ -296,6 +314,9 @@ mod tests {
             self.focused
         }
         fn string_attribute(&self, _element: usize, name: &str) -> Option<String> {
+            if self.shows_writes && name == SELECTED_TEXT_ATTRIBUTE && let Some(written) = self.written.lock().unwrap().last() {
+                return Some(written.clone());
+            }
             self.strings.get(name).cloned()
         }
         fn range_attribute(&self, _element: usize, _name: &str) -> Option<(i64, i64)> {
@@ -448,15 +469,28 @@ mod tests {
             other => panic!("{other:?}"),
         };
         let mut tree = field("abc", (0, 1));
-        assert_eq!(reason(&tree), RefusalReason::Unsupported);
         tree.strings.insert(SELECTED_TEXT_ATTRIBUTE.into(), String::new());
         assert_eq!(reason(&tree), RefusalReason::NoSelection);
         tree.strings.insert(SUBROLE_ATTRIBUTE.into(), SECURE_TEXT_FIELD_SUBROLE.into());
         assert_eq!(reason(&tree), RefusalReason::SensitiveField);
         tree.strings.remove(SUBROLE_ATTRIBUTE);
         tree.strings.insert(SELECTED_TEXT_ATTRIBUTE.into(), "abc".into());
-        assert_eq!(MacSelectionAccess::new(&tree).read().unwrap().text, "abc");
-        assert_eq!(reason(&FakeTree::default()), RefusalReason::Unsupported);
+        assert_eq!(MacSelectionAccess::new(&tree).read().unwrap().unwrap().text, "abc");
+        // A list in focus is no field, and a field without the text of its selection may say that it is empty.
+        tree.strings.insert(ROLE_ATTRIBUTE.into(), "AXList".into());
+        assert_eq!(reason(&tree), RefusalReason::Unsupported);
+        assert_eq!(reason(&field("abc", (2, 0))), RefusalReason::NoSelection);
+    }
+
+    #[test]
+    fn a_program_that_does_not_tell_its_focus_or_its_selection_is_no_refusal() {
+        let mut window = FakeTree { focused: 7, ..FakeTree::default() };
+        assert_eq!(MacSelectionAccess::new(&FakeTree::default()).read(), Ok(None));
+        for role in FRAME_ROLES {
+            window.strings.insert(ROLE_ATTRIBUTE.into(), role.into());
+            assert_eq!(MacSelectionAccess::new(&window).read(), Ok(None), "{role}");
+        }
+        assert_eq!(MacSelectionAccess::new(&field("abc", (0, 1))).read(), Ok(None));
     }
 
     #[test]
@@ -478,5 +512,12 @@ mod tests {
         *tree.ranges.lock().unwrap() = vec![(0, 3), (0, 2)];
         assert_eq!(MacSelectionAccess::new(&tree).replace("abc", "xy"), Ok(SelectionAfter::Kept));
         assert_eq!(&*tree.written.lock().unwrap(), &["xy".to_owned()]);
+        // Chrome says that the text was written and shows the old one, where it was.
+        *tree.ranges.lock().unwrap() = vec![(0, 3)];
+        assert_eq!(MacSelectionAccess::new(&tree).replace("abc", "xyz"), Ok(SelectionAfter::Unchanged));
+        // A field that selects the new text in the same place wrote it.
+        tree.written.lock().unwrap().clear();
+        tree.shows_writes = true;
+        assert_eq!(MacSelectionAccess::new(&tree).replace("abc", "xyz"), Ok(SelectionAfter::Kept));
     }
 }
