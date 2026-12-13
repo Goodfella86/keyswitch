@@ -5,6 +5,7 @@ mod support;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use flate2::read::MultiGzDecoder;
+use ks_context::context_model::{ALNUM_ALPHABETS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS};
 use ks_train::messages::{post_messages, unescape};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -212,10 +213,31 @@ fn the_tables_of_words_count_what_the_pools_hold() {
     let table = sources.folder.join("alnum.json");
     let members = sources.folder.join("left-out.jsonl.gz");
     gz_write(&members, b"{\"question\": 100}\n");
-    let output = tool("alnum", &["--messages".as_ref(), sources.out.as_os_str(), "--out".as_ref(), table.as_os_str(), "--members".as_ref(), members.as_os_str()]);
+    // General text (the Leipzig sentences) is counted apart: a road in capitals is no `м4`, other tokens have no case, and
+    // what is written fewer than five times is left out, its pattern counted all the same.
+    let sentences: Vec<String> = (1..=6)
+        .map(|number| format!("{number}\tна трассе М4 стоит (ПС5) и 4K телевизор\n"))
+        .chain((7..=8).map(|number| format!("{number}\tпродаю пс5 или пс4 недорого\n")))
+        .chain((9..=13).map(|number| format!("{number}\tкубов м{number} привезли вчера\n")))
+        .collect();
+    let general_text = leipzig_folder("alnum-leipzig", ["", ""], [&sentences.concat(), ""]);
+    let arguments = |members: &Path| -> Vec<std::ffi::OsString> {
+        ["--messages".into(), sources.out.clone().into(), "--leipzig".into(), general_text.clone().into(), "--out".into(), table.clone().into(), "--members".into(), members.into()].to_vec()
+    };
+    let run = |members: &Path| tool("alnum", &arguments(members).iter().map(std::ffi::OsString::as_os_str).collect::<Vec<_>>());
+    let output = run(&members);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let alnum: BTreeMap<String, BTreeMap<String, i64>> = serde_json::from_slice(&std::fs::read(&table).expect("a table")).expect("json");
-    assert!(alnum.contains_key("latin") && alnum.contains_key("cyrillic"));
+    assert!(alnum.keys().eq(ALNUM_ALPHABETS));
+    let counted = |pairs: &[(&str, i64)]| pairs.iter().map(|&(token, count)| (token.to_owned(), count)).collect::<BTreeMap<String, i64>>();
+    for (section, held) in [
+        (ALNUM_GENERAL_CYRILLIC, counted(&[("М4", 6), ("пс5", 8)])),
+        (ALNUM_GENERAL_CYRILLIC_PATTERNS, counted(&[("М#", 6), ("пс#", 10)])),
+        (ALNUM_GENERAL_LATIN, counted(&[("4K", 6)])),
+        (ALNUM_GENERAL_LATIN_PATTERNS, counted(&[("#K", 6)])),
+    ] {
+        assert_eq!(alnum[section], held, "{section}");
+    }
     // Patterns are counted over every token, the ones too rare to be kept whole too: none outnumbers its tokens.
     for (tokens, patterns) in [("latin", "latin_pattern"), ("cyrillic", "cyrillic_pattern")] {
         let counted = &alnum[patterns];
@@ -225,8 +247,7 @@ fn the_tables_of_words_count_what_the_pools_hold() {
     }
     let bad_members = sources.folder.join("bad-members.jsonl.gz");
     gz_write(&bad_members, b"{}\n");
-    let output = tool("alnum", &["--messages".as_ref(), sources.out.as_os_str(), "--out".as_ref(), table.as_os_str(), "--members".as_ref(), bad_members.as_os_str()]);
-    assert!(!output.status.success());
+    assert!(!run(&bad_members).status.success());
     // The Leipzig lists.
     let leipzig = sources.folder.join("leipzig");
     let inner = leipzig.join("x-1/ru/");

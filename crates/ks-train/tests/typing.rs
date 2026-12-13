@@ -6,6 +6,7 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use ks_train::mixed::{DevchatRequest, capture, devchat, evaluate, jobs_for};
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -50,6 +51,18 @@ fn gz(lines: &[String]) -> Vec<u8> {
     encoder.finish().expect("in memory")
 }
 
+/// The lines of a file of messages: the texts given, of one kind and one mix, numbered from `first`.
+fn message_lines(kind: &str, mix: &str, first: usize, texts: &[&str]) -> Vec<String> {
+    #[derive(serde::Serialize)]
+    struct Line<'a> {
+        kind: &'a str,
+        text: &'a str,
+        mix: &'a str,
+        qid: usize,
+    }
+    texts.iter().enumerate().map(|(index, text)| ks_text::json::dumps(&Line { kind, text, mix, qid: first + index }, &ks_text::JsonOptions::default())).collect()
+}
+
 struct Bench {
     folder: PathBuf,
     messages: PathBuf,
@@ -60,18 +73,18 @@ struct Bench {
 
 static BENCH: LazyLock<Bench> = LazyLock::new(|| {
     let folder = scratch("typing");
-    let mut lines: Vec<String> = MIXED.iter().enumerate().map(|(index, text)| json!({"kind": "comment", "text": text, "mix": "mixed", "qid": index}).to_string()).collect();
-    lines.extend(RUSSIAN.iter().enumerate().map(|(index, text)| json!({"kind": "comment", "text": text, "mix": "russian", "qid": 100 + index}).to_string()));
-    lines.push(json!({"kind": "other", "text": "не тот вид", "mix": "mixed", "qid": 999}).to_string());
+    let mut lines = message_lines("comment", "mixed", 0, &MIXED);
+    lines.extend(message_lines("comment", "russian", 100, &RUSSIAN));
+    lines.extend(message_lines("other", "mixed", 999, &["не тот вид"]));
     let messages = folder.join("messages.jsonl.gz");
     std::fs::write(&messages, gz(&lines)).expect("a file");
-    let above: Vec<String> = ["строка сверху про проект", "ещё одна строка выше"].iter().enumerate().map(|(index, text)| json!({"kind": "note", "text": text, "mix": "russian", "qid": 500 + index}).to_string()).collect();
+    let above = message_lines("note", "russian", 500, &["строка сверху про проект", "ещё одна строка выше"]);
     std::fs::write(folder.join("above.jsonl.gz"), gz(&above)).expect("a file");
     let code = folder.join("code.txt.gz");
     std::fs::write(&code, gz(&["let x = 1;".to_owned(), "fn main() {}".to_owned()])).expect("a file");
     let root = tree();
-    // The pair of 0.73.0, kept as the frozen base of the pairs fitted onto it: the engine fails at `TLV` with it, and the
-    // bench's recovery from an engine error is typed through as well, whatever pair the program ships.
+    // The pair of 0.73.0, kept as the frozen base of the pairs fitted onto it: what the bench types does not change with the
+    // pair the program ships.
     Bench { folder, messages, code, resources: root.join("resources"), model: root.join("model/context_v3/frozen-base-48a863e75bb6.json") }
 });
 
@@ -195,8 +208,21 @@ fn a_capture_of_the_third_schema_marks_the_questions_asked_again() {
     assert!(rows.iter().any(|(item, _)| matches!(item.trigger.as_str(), "enter")) && rows.iter().any(|(item, _)| matches!(item.trigger.as_str(), "space")), "{} rows", rows.len());
 }
 
-/// The recipe of a capture of the bench's messages by the typing modes given, with the shares of messages typed as their
-/// first token alone and of messages whose first questions of the letters-and-digits class wait.
+/// How a capture of the bench's messages treats them: the shares of messages typed as their first token alone, of messages
+/// typed in small letters, of messages whose first questions of the letters-and-digits class wait, of messages typed with a
+/// pause after each token of letters and digits, of messages with a unit typed again with another number, and the one class
+/// of questions kept.
+#[derive(Default, serde::Serialize)]
+struct Treatment<'a> {
+    alone_share: f64,
+    small_share: f64,
+    hold_share: f64,
+    pause_share: f64,
+    number_share: f64,
+    questions: Option<&'a str>,
+}
+
+/// The recipe of a capture of the bench's messages by the typing modes given.
 #[derive(serde::Serialize)]
 struct Shares<'a> {
     seed: &'a str,
@@ -205,8 +231,8 @@ struct Shares<'a> {
     russian_share: f64,
     messages: &'a str,
     modes: &'a [&'a str],
-    alone_share: f64,
-    hold_share: f64,
+    #[serde(flatten)]
+    treatment: Treatment<'a>,
 }
 
 #[derive(serde::Serialize)]
@@ -223,12 +249,12 @@ struct SharesManifest<'a> {
     sources: [SharesSource<'a>; 1],
 }
 
-/// The rows of one capture in `folder` of the bench's messages of the file `messages`, typed by `modes` with the two shares.
-fn captured_with(folder: &str, messages: &str, modes: &[&str], alone_share: f64, hold_share: f64) -> Vec<(ks_context::context_model::ContextEvidence, usize)> {
+/// The rows of one capture in `folder` of the bench's messages of the file `messages`, typed by `modes`.
+fn captured_with(folder: &str, messages: &str, modes: &[&str], treatment: Treatment<'_>) -> Vec<(ks_context::context_model::ContextEvidence, usize)> {
     let bench = &*BENCH;
     let path = scratch(folder).join("manifest.json");
     let columns = ks_train::captured::captured_columns(3).expect("the third schema");
-    let recipe = Shares { seed: "typing-test", kinds: ["comment"], count: 25, russian_share: 0.28, messages, modes, alone_share, hold_share };
+    let recipe = Shares { seed: "typing-test", kinds: ["comment"], count: 25, russian_share: 0.28, messages, modes, treatment };
     let written = SharesManifest { schema_version: 3, columns, sources: [SharesSource { file: "shares.jsonl.xz", weight: 1.0, recipe }] };
     std::fs::write(&path, ks_text::json::dumps(&written, &ks_text::JsonOptions::default())).expect("a manifest");
     capture(&bench.resources, &path, &bench.folder, &bench.model, None, false, 2).expect("captured");
@@ -240,9 +266,94 @@ fn captured_with(folder: &str, messages: &str, modes: &[&str], alone_share: f64,
 fn a_message_of_one_token_is_asked_about_at_its_return_with_nothing_before() {
     // Every message typed as its first token of letters and digits alone (`python3` of the bench), right and by a person
     // who starts in the other layout; a person who forgets a change has none to forget in a message of one token.
-    let rows = captured_with("capture-alone", "messages.jsonl.gz", &["correct", "start_wrong"], 1.0, 0.0);
+    let rows = captured_with("capture-alone", "messages.jsonl.gz", &["correct", "start_wrong"], Treatment { alone_share: 1.0, ..Treatment::default() });
     assert!(!rows.is_empty());
     assert!(rows.iter().all(|(item, _)| matches!(item.trigger.as_str(), "enter") && item.field.before.is_empty()), "{:?}", rows.iter().map(|(item, _)| (&item.original, &item.trigger, &item.field.before)).collect::<Vec<_>>());
+}
+
+/// Writes the texts given as the bench's file of messages `name`.
+fn write_messages(name: &str, texts: &[&str]) {
+    std::fs::write(BENCH.folder.join(name), gz(&message_lines("comment", "mixed", 700, texts))).expect("a file");
+}
+
+#[test]
+fn a_message_is_typed_in_small_letters_for_the_share_asked() {
+    // Text writes `A4` and `X64`; a chat types them as often small, in a reply of that token alone and in a sentence.
+    write_messages("small.jsonl.gz", &["нужен A4 для печати", "скачай X64 сегодня"]);
+    let typed = |folder: &str, mode: &str, alone_share: f64, small_share: f64| -> Vec<String> {
+        let rows = captured_with(folder, "small.jsonl.gz", &[mode], Treatment { alone_share, small_share, questions: Some("alnum"), ..Treatment::default() });
+        rows.into_iter().map(|(item, _)| item.original).collect()
+    };
+    for (mode, alone_share) in [("start_wrong", 1.0), ("forget_en", 0.0)] {
+        let (written, small) = (typed("capture-written", mode, alone_share, 0.0), typed("capture-small", mode, alone_share, 1.0));
+        assert!(!written.is_empty() && written.iter().all(|word| word.chars().any(char::is_uppercase)), "{mode} {written:?}");
+        assert!(!small.is_empty() && small.iter().all(|word| !word.chars().any(char::is_uppercase)), "{mode} {small:?}");
+    }
+}
+
+#[test]
+fn a_message_with_a_russian_unit_is_typed_again_with_the_number_of_another_for_the_share_asked() {
+    // A Russian unit takes any number, so each message holding one comes a second time with a number of the others; a name
+    // in capitals (`1С`, in a message typed small as well), a token with the digits last (`М4`, `мп3`), a year, thousands
+    // written apart, a number alone, a Latin name and the signs around a unit stay as written.
+    let written = ["скинь (20р) мне", "диск 500гб, не больше", "нёс 3кг и 15кг  домой", "зашёл в 1С", "трасса М4 и мп3", "дом 70 и 4K рядом", "отчёт 2015г на 20 000р"];
+    write_messages("numbers.jsonl.gz", &written);
+    let texts = |messages: &str, number_share: f64| -> BTreeSet<String> {
+        let treatment = Treatment { number_share, small_share: number_share, ..Treatment::default() };
+        let recipe = Shares { seed: "typing-test", kinds: ["comment"], count: 25, russian_share: 0.28, messages, modes: &["correct"], treatment };
+        let jobs = jobs_for(&BENCH.folder.join(messages), &serde_json::to_value(&recipe).expect("a recipe"), None).expect("jobs");
+        jobs.into_iter().map(|job| job.text).collect()
+    };
+    let plain = texts("numbers.jsonl.gz", 0.0);
+    assert_eq!(plain, written.iter().map(|text| (*text).to_owned()).collect());
+    let small: BTreeSet<String> = written.iter().map(|text| text.to_lowercase()).collect();
+    let drawn = texts("numbers.jsonl.gz", 1.0);
+    assert!(drawn.is_superset(&small), "{drawn:?}");
+    let added: Vec<&String> = drawn.difference(&small).collect();
+    let numberless = |text: &str| text.chars().filter(|c| !c.is_ascii_digit()).collect::<String>();
+    let units: Vec<String> = written[..3].iter().map(|text| numberless(text)).collect();
+    assert!(!added.is_empty() && added.iter().all(|text| units.contains(&numberless(text))), "{added:?}");
+    let numbers = |text: &str| text.split(|c: char| !c.is_ascii_digit()).filter(|run| !run.is_empty()).map(str::to_owned).collect::<Vec<_>>();
+    assert!(added.iter().flat_map(|text| numbers(text)).all(|number| ["20", "500", "3", "15"].contains(&number.as_str())), "{added:?}");
+    // Messages without a unit have no numbers to draw from.
+    write_messages("numberless.jsonl.gz", &written[3..]);
+    assert_eq!(texts("numberless.jsonl.gz", 1.0), written[3..].iter().map(|text| text.to_lowercase()).collect());
+}
+
+#[test]
+fn a_capture_of_general_text_leaves_out_one_small_letter_before_digits_and_one_meant_as_latin_after_them() {
+    // General text writes metres as `м2` and `м3`, which teach nothing about `м4` typed for `v4`; a road, a unit and a name
+    // of more letters are kept, a token of several runs (`1с8`) is not. Typed in the Russian layout, `3d` is the unit `3в`,
+    // which such text writes apart: the name in capitals and the one of more letters are kept, the small one is not.
+    write_messages("general.jsonl.gz", &["трасса М4 сегодня свободна", "купил 4к телевизор", "кубов м3 привезли", "версия 1с8 давно стоит", "скачал мп3 вечером"]);
+    write_messages("general-latin.jsonl.gz", &["фильм 3D вечером", "модель 3d готова", "диск 500gb отдам"]);
+    let words = |folder: &str, messages: &str, mode: &str, questions: &str| -> BTreeSet<String> {
+        let rows = captured_with(folder, messages, &[mode], Treatment { questions: Some(questions), ..Treatment::default() });
+        rows.into_iter().map(|(item, _)| item.original).collect()
+    };
+    let (every, general) = (words("capture-alnum", "general.jsonl.gz", "correct", "alnum"), words("capture-general", "general.jsonl.gz", "correct", "alnum-general"));
+    assert!(["М4", "4к", "м3", "мп3"].iter().all(|word| every.contains(*word)), "{every:?}");
+    assert_eq!(general.into_iter().collect::<Vec<_>>(), ["4к", "М4", "мп3"]);
+    let (every, general) = (words("capture-alnum-latin", "general-latin.jsonl.gz", "forget_en", "alnum"), words("capture-general-latin", "general-latin.jsonl.gz", "forget_en", "alnum-general"));
+    assert!(["3В", "3в", "500пи"].iter().all(|word| every.contains(*word)), "{every:?}");
+    assert_eq!(general.into_iter().collect::<Vec<_>>(), ["3В", "500пи"]);
+}
+
+#[test]
+fn a_person_who_stops_after_a_token_is_asked_about_it_on_the_pause() {
+    // Tokens of letters and digits typed right, in a message and alone: with the pause the engine asks before the space or
+    // Return, with nothing after the token, and only about such tokens; without it, at the space or Return alone.
+    write_messages("pauses.jsonl.gz", &["трасса М4 сегодня свободна", "купил 4к телевизор"]);
+    let asked = |folder: &str, alone_share: f64, pause_share: f64| -> BTreeSet<(String, String)> {
+        let rows = captured_with(folder, "pauses.jsonl.gz", &["correct"], Treatment { alone_share, pause_share, ..Treatment::default() });
+        rows.into_iter().map(|(item, _)| (item.trigger, item.original)).collect()
+    };
+    for (alone_share, folder, plain) in [(0.0, "capture-pause", "capture-no-pause"), (1.0, "capture-pause-alone", "capture-no-pause-alone")] {
+        let (paused, typed) = (asked(folder, alone_share, 1.0), asked(plain, alone_share, 0.0));
+        let stopped = |asked: &BTreeSet<(String, String)>| -> Vec<String> { asked.iter().filter(|(trigger, _)| matches!(trigger.as_str(), "pause")).map(|(_, word)| word.clone()).collect() };
+        assert_eq!(stopped(&paused), ["4к", "М4"], "{paused:?}");
+        assert!(!typed.is_empty() && stopped(&typed).is_empty(), "{typed:?}");
+    }
 }
 
 #[test]
@@ -251,25 +362,13 @@ fn a_held_first_question_is_asked_again_beside_the_next_word() {
     // Russian word: held, the engine waits at the token's space and asks about it again once the next word is typed,
     // whatever the bench's model answers at the space.
     use ks_context::context_model::AfterOrigin;
-    #[derive(serde::Serialize)]
-    struct Line<'a> {
-        kind: &'a str,
-        text: &'a str,
-        mix: &'a str,
-        qid: usize,
-    }
     let tokens = ["mp3", "ipv6", "utf8"];
-    let lines: Vec<String> = ["скачай mp3 сегодня вечером", "включи ipv6 на роутере", "кодировка utf8 везде нужна"]
-        .iter()
-        .enumerate()
-        .map(|(index, text)| ks_text::json::dumps(&Line { kind: "comment", text, mix: "mixed", qid: 700 + index }, &ks_text::JsonOptions::default()))
-        .collect();
-    std::fs::write(BENCH.folder.join("held.jsonl.gz"), gz(&lines)).expect("a file");
+    write_messages("held.jsonl.gz", &["скачай mp3 сегодня вечером", "включи ipv6 на роутере", "кодировка utf8 везде нужна"]);
     let asked = |rows: &[(ks_context::context_model::ContextEvidence, usize)], again: bool| {
         rows.iter().filter(|(item, _)| tokens.contains(&item.alternative.as_str()) && (item.after_origin != AfterOrigin::None) == again).count()
     };
-    let held = captured_with("capture-held", "held.jsonl.gz", &["forget_en"], 0.0, 1.0);
-    let plain = captured_with("capture-plain", "held.jsonl.gz", &["forget_en"], 0.0, 0.0);
+    let held = captured_with("capture-held", "held.jsonl.gz", &["forget_en"], Treatment { hold_share: 1.0, ..Treatment::default() });
+    let plain = captured_with("capture-plain", "held.jsonl.gz", &["forget_en"], Treatment::default());
     let shown = held.iter().map(|(item, _)| (&item.original, &item.alternative, item.after_origin.as_str())).collect::<Vec<_>>();
     assert!(asked(&held, false) > 0, "{shown:?}");
     assert_eq!(asked(&held, true), asked(&held, false), "{shown:?}");
@@ -280,7 +379,7 @@ fn a_held_first_question_is_asked_again_beside_the_next_word() {
 fn a_capture_keeps_the_questions_a_recipe_names_and_verifies_against_its_files() {
     let bench = &*BENCH;
     let folder = scratch("capture");
-    let classes = [None, Some("variable"), Some("dotted"), Some("alnum"), Some("hypothesis"), Some("short"), Some("slip"), Some("sign"), Some("resume"), Some("cyrletter"), Some("dash"), Some("digitdot"), Some("quote"), Some("upper"), Some("common")];
+    let classes = [None, Some("variable"), Some("dotted"), Some("alnum"), Some("alnum-general"), Some("hypothesis"), Some("short"), Some("slip"), Some("sign"), Some("resume"), Some("cyrletter"), Some("dash"), Some("digitdot"), Some("quote"), Some("upper"), Some("common")];
     let path = manifest(&folder, 2, &classes);
     let results = capture(&bench.resources, &path, &bench.folder, &bench.model, None, false, 2).expect("captured");
     assert_eq!(results.as_object().expect("a table").len(), classes.len());

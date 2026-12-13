@@ -14,7 +14,7 @@ use ks_context::context_action_features as features;
 use ks_context::context_model::{AfterOrigin, ContextAction, ContextEvidence, ContextModel, ContextPrediction, BeforeOrigin};
 use ks_context::input_context::InputContext;
 use ks_context::ContextPolicy;
-use ks_engine::engine::{EngineCore, EngineParts};
+use ks_engine::engine::{EngineCore, EngineParts, EngineResult};
 use ks_lang::{LanguageModel, Resources};
 use ks_lang::ortho_model::{OrthoModel, artifact_path};
 use ks_replay::harness::{Backend, FakeClock};
@@ -52,11 +52,14 @@ const MIXED_EDIT_CLOCK_START_SECONDS: f64 = 1000.0;
 const MIXED_EDIT_KEY_INTERVAL_SECONDS: f64 = 0.08;
 const MIXED_EDIT_LENGTH_SHIFT: u32 = 8;
 const MIXED_EDIT_MAX_REMOVED_LETTERS: u64 = 2;
-const MIXED_EDIT_PAUSE_SECONDS: f64 = 2.0;
 const MIXED_EDIT_PLACE_SHIFT: u32 = 12;
 const MIXED_EDIT_TWO_LETTERS_FROM: usize = 5;
 const MIXED_EDIT_WORD_MIN_LETTERS: usize = 4;
+/// How long the keys rest for a word to be decided on the pause: more than the 0.7 s the settings start with.
+const MIXED_PAUSE_SECONDS: f64 = 2.0;
 const MIXED_PREFIX_CODE_LINES: usize = 200_000;
+/// The most digits of a number that other units may take: the four digits before `г` or `го` are years.
+const UNIT_NUMBER_MAX_DIGITS: usize = 3;
 const MIXED_PREFIX_KINDS: u64 = 2;
 const MIXED_TYPO_HEX_DIGITS: usize = 12;
 const MIXED_TYPO_MIN_LETTERS: usize = 3;
@@ -365,7 +368,8 @@ fn keys_for(token: &str, group: i64, inverse: &HashMap<String, String>) -> Optio
 }
 
 /// A job: (index, text, mode, choice, the text above it, whether Return sends the message after its last word, whether
-/// the first question about each token of the letters-and-digits head's class is answered `wait` while it is captured).
+/// the first question about each token of the letters-and-digits head's class is answered `wait` while it is captured,
+/// whether the person stops typing after each token of letters and digits, before what ends it).
 #[derive(Clone)]
 pub struct Job {
     pub index: usize,
@@ -375,6 +379,7 @@ pub struct Job {
     pub prefix: String,
     pub enter: bool,
     pub hold: bool,
+    pub pause: bool,
 }
 
 #[derive(Default)]
@@ -619,9 +624,20 @@ impl Typist {
 
     /// An event to the engine, a failure to its recovery.
     fn handle(session: &mut Session, event: KeyEvent) {
-        if let Err(error) = session.core.handle_inner(Arc::new(event)) {
+        let answer = session.core.handle_inner(Arc::new(event));
+        Self::recover(session, answer);
+    }
+
+    fn recover(session: &mut Session, answer: EngineResult<()>) {
+        if let Err(error) = answer {
             session.core.recover_from_error(&error);
         }
+    }
+
+    /// The keys rest long enough for the engine to decide the word in hand without waiting for what ends it.
+    fn rest(session: &mut Session) -> EngineResult<()> {
+        session.clock.advance(MIXED_PAUSE_SECONDS);
+        session.core.maybe_correct_after_pause(None)
     }
 
     /// Return after the last word of a message: the engine decides the word at it and lets it through
@@ -659,18 +675,19 @@ impl Typist {
             session.backend.set_text(characters);
             session.backend.set_caret(caret);
         }
-        let typed = self.type_steps(&mut session, &job.mode, steps, job.enter);
+        let typed = self.type_steps(&mut session, job, steps);
         // The engine pieces come back whatever happened to the message.
         let text = self.finish(session);
         Ok(typed.then_some(text))
     }
 
-    /// The tokens of a plan typed one after another, each followed by a space, the last by Return when `enter`: false when
-    /// a token has no keys in its layout.
-    fn type_steps(&self, session: &mut Session, mode: &str, steps: Vec<Step>, enter: bool) -> bool {
+    /// The tokens of a plan typed one after another, each followed by a space, the last by Return when the job sends its
+    /// message: false when a token has no keys in its layout.
+    fn type_steps(&self, session: &mut Session, job: &Job, steps: Vec<Step>) -> bool {
         let last = steps.len();
         for (place, (token, intended, selected, slipped)) in steps.into_iter().enumerate() {
-            let sends = enter && place + 1 == last;
+            let sends = job.enter && place + 1 == last;
+            let rests = job.pause && features::letters_and_digits(token.trim_matches(|c: char| !c.is_alphanumeric()));
             if let Some(selected) = selected.filter(|value| i64::from(session.backend.group()) != *value) {
                 session.backend.set_group(selected.to::<i32>());
                 if !slipped {
@@ -679,7 +696,7 @@ impl Typist {
             }
             let Some(mut keys) = keys_for(&token, intended, &self.inverse) else { return false };
             let mut meant = intended;
-            if mode == US_SIGNS_MODE && intended == 1 && token.chars().any(|character| pystr::isdigit(character.encode_utf8(&mut [0_u8; 4]))) {
+            if job.mode == US_SIGNS_MODE && intended == 1 && token.chars().any(|character| pystr::isdigit(character.encode_utf8(&mut [0_u8; 4]))) {
                 let signed: Vec<String> = token.chars().zip(keys.iter()).map(|(character, key)| if matches!(character, '.' | ',') { character.to_string() } else { key.clone() }).collect();
                 // The sign typed on the key of the English layout means that key's reading there: `2ю` is meant `2.`.
                 meant = if signed == keys { intended } else { 1 - intended };
@@ -688,19 +705,27 @@ impl Typist {
             let group = session.backend.group();
             let typed: String = keys.iter().map(|key| session.keys.key(key, group).character).collect();
             self.spy.lock().unwrap_or_else(PoisonError::into_inner).typed.push((pystr::casefold(&typed), i64::from(group), meant));
-            if !sends {
-                keys.push(" ".to_owned());
-            }
             for key in keys {
-                let group = session.backend.group();
-                let event = session.keys.key(&key, group);
-                Self::tap(session, event);
+                Self::press(session, &key);
+            }
+            if rests {
+                let answer = Self::rest(session);
+                Self::recover(session, answer);
             }
             if sends {
                 Self::send_enter(session);
+            } else {
+                Self::press(session, " ");
             }
         }
         true
+    }
+
+    /// A key of the layout selected now, pressed and released.
+    fn press(session: &mut Session, key: &str) {
+        let group = session.backend.group();
+        let event = session.keys.key(key, group);
+        Self::tap(session, event);
     }
 
     /// `_edit_message`: letters removed from inside a word are typed back after a click in the other layout.
@@ -729,12 +754,9 @@ impl Typist {
         session.core.handle_inner(Arc::new(released)).map_err(|error| error.to_string())?;
         for key in keys {
             session.clock.advance(MIXED_EDIT_KEY_INTERVAL_SECONDS);
-            let group = session.backend.group();
-            let event = session.keys.key(&key, group);
-            Self::tap(session, event);
+            Self::press(session, &key);
         }
-        session.clock.advance(MIXED_EDIT_PAUSE_SECONDS);
-        session.core.maybe_correct_after_pause(None).map_err(|error| error.to_string())
+        Self::rest(session).map_err(|error| error.to_string())
     }
 
     /// `_capture`: the questions of one job. A key the engine fails on goes to its recovery (`send`); an engine that cannot
@@ -893,19 +915,42 @@ pub fn jobs_for(messages: &Path, recipe: &Value, code_path: Option<&Path>) -> Re
     // The share of messages typed as their first token of letters and digits alone, sent with Return: a reply of one token
     // (`а4`, `v4`) is asked about at the start of a message and at its end at once, which no message of more words asks.
     let alone_share = recipe.float_or("alone_share", 0.0);
+    // The share of messages typed in small letters whatever they wrote, replies of one token and whole ones alike: a chat
+    // writes `а4` and `ps5` where the text these come from writes `А4` and `PS5`.
+    let small_share = recipe.float_or("small_share", 0.0);
     // The share of messages whose first questions about tokens of the letters-and-digits class wait: the engine then asks
     // again beside the next word, so that second question is captured for any such token, not only where the capturing
     // model happened to wait (`трасса М4 сегодня`: 0.81.0 kept `М4` at once, and no second question about it was seen).
     let hold_share = recipe.float_or("hold_share", 0.0);
+    // The share of messages typed by a person who stops after each token of letters and digits: the engine then decides the
+    // token on the pause, before any key says what ends it. Without such messages every question captured was asked at a
+    // space, a sign or Return, and the head answered a question asked on a pause by nothing it was taught.
+    let pause_share = recipe.float_or("pause_share", 0.0);
+    // The share of messages holding a Russian unit (`unit_number`) that are typed a second time with the numbers of other
+    // units of the recipe's messages: a unit takes any number (`20р`, `3в`), and the messages write each with the few they
+    // happened to. Beside the numbers Latin text counts (`20h` and `21h` of assembler questions) the head had next to no
+    // unit to learn from, and `скинь мне 20р` became `20h`.
+    let number_share = recipe.float_or("number_share", 0.0);
+    let numbers: Vec<&str> = everyone.iter().flat_map(|message| pystr::split(message)).filter_map(unit_number).collect();
     let drawn = |name: &str, text: &str, share: f64| (draw(&format!("{seed}:{name}:{text}")) % MIXED_DRAW_RESOLUTION).to::<f64>() < share * MIXED_DRAW_RESOLUTION.to::<f64>();
-    let mut jobs = Vec::new();
+    let mut texts: Vec<(usize, bool, String)> = Vec::new();
     for (index, message) in everyone.iter().enumerate() {
         let alone = drawn("alone", message, alone_share);
         let Some(text) = (if alone { alone_token(message) } else { Some(message.as_str()) }) else {
             continue;
         };
+        texts.push((index, alone, text.to_owned()));
+        let other = with_numbers(text, &numbers, &format!("{seed}:unit:{text}"));
+        if other != text && drawn("number", text, number_share) {
+            texts.push((index, alone, other));
+        }
+    }
+    let mut jobs = Vec::new();
+    for (index, alone, text) in &texts {
+        let (index, alone, message) = (*index, *alone, &everyone[*index]);
         let enter = alone || drawn("enter", text, enter_share);
         let hold = drawn("hold", text, hold_share);
+        let pause = drawn("pause", text, pause_share);
         let value = draw(&format!("{seed}:prefix:{text}"));
         let mut prefix = String::new();
         if (value % MIXED_DRAW_RESOLUTION).to::<f64>() < prefix_rate * MIXED_DRAW_RESOLUTION.to::<f64>() {
@@ -920,11 +965,29 @@ pub fn jobs_for(messages: &Path, recipe: &Value, code_path: Option<&Path>) -> Re
             prefix = format!("{line}\n");
         }
         let choice = draw(&format!("{seed}:choice:{text}"));
+        let typed = if drawn("small", message, small_share) { pystr::lower(text) } else { text.to_owned() };
         for mode in &modes {
-            jobs.push(Job { index, text: text.to_owned(), mode: mode.clone(), choice, prefix: prefix.clone(), enter, hold });
+            jobs.push(Job { index, text: typed.clone(), mode: mode.clone(), choice, prefix: prefix.clone(), enter, hold, pause });
         }
     }
     Ok(jobs)
+}
+
+/// The number of a Russian unit, a word of one to `UNIT_NUMBER_MAX_DIGITS` digits and then small Russian letters alone, the
+/// signs around it aside: `20` of `(20р)`, `500` of `500гб,`. A name in capitals (`1С`, the house `3А`) has none, its number
+/// is a part of the name; nor a year (`2015г`) or a number opening with a zero (`000р` of `20 000р`).
+fn unit_number(word: &str) -> Option<&str> {
+    let core = word.trim_matches(|c: char| !c.is_alphanumeric());
+    let number = core.trim_end_matches(|c: char| russian_letter(c) && c.is_lowercase());
+    let digits = (1..=UNIT_NUMBER_MAX_DIGITS).contains(&number.len()) && number.chars().all(|c| c.is_ascii_digit()) && !number.starts_with('0');
+    (digits && number.len() < core.len()).then_some(number)
+}
+
+/// The text with the number of each unit (`unit_number`) replaced by one of `numbers`, drawn by `seed` and its place.
+fn with_numbers(text: &str, numbers: &[&str], seed: &str) -> String {
+    let drawn = |place: usize| numbers[(draw(&format!("{seed}:{place}")) % numbers.len().to::<u64>()).to::<usize>()];
+    let written = |(place, piece): (usize, &str)| unit_number(piece).map_or_else(|| piece.to_owned(), |number| piece.replacen(number, drawn(place), 1));
+    text.split_inclusive(char::is_whitespace).enumerate().map(written).collect()
 }
 
 /// A message's first token of letters and digits without the signs around it (`ipv6` of `адрес ipv6,`), or none.
@@ -980,11 +1043,28 @@ fn fields_of(schema: i64) -> Option<Vec<&'static str>> {
     }
 }
 
+/// Whether news and web text teaches the letters-and-digits head about the token typed, `converted` when it was meant in the
+/// other layout: one run of Russian letters before or after one run of digits (`М4`, `3Д`, `пс5`, `10кг`), but for two kinds
+/// of token with one small letter. Before digits, such text writes square and cubic metres (`м2`, `м3`) and hardly a name,
+/// while a chat types `м4` for `v4` as well: taught by those metres, the head kept `м4` meant `v4` (experiment e35 of cycle
+/// v100). After digits, it sets a unit apart (`3 В`) where a chat joins it, and joins the names spelled with the same keys
+/// (`3D`): taught by those names in small letters, the head turned the unit `3в` into `3d` (experiments e40 and e41).
+fn taught_by_general_text(token: &str, converted: bool) -> bool {
+    let digit = |c: char| c.is_ascii_digit();
+    let letters = token.trim_matches(digit);
+    let after_letters = token.ends_with(digit);
+    let mut characters = letters.chars();
+    let small_letter = characters.next().is_some_and(char::is_lowercase) && characters.next().is_none();
+    letters.chars().all(russian_letter) && token.starts_with(digit) != after_letters && !(small_letter && (after_letters || converted))
+}
+
 /// `CAPTURED_QUESTIONS`: the classes a capture recipe may keep alone, by the head that answers them.
 fn captured_question(name: &str, row: &[Value], fields: &[&'static str], tables: &ks_context::context_model::TermTables) -> Result<bool, String> {
-    // The text before and after the word follow the fields; each other name asked for is a field of both schemas.
-    let at = |field: &str| -> &str { row[fields.iter().position(|name| *name == field).expect("a field of the schema")].as_str().unwrap_or("") };
-    let (before, after) = (row[fields.len()].as_str().unwrap_or(""), row[fields.len() + 1].as_str().unwrap_or(""));
+    // The text before and after the word follow the fields, the label is the last column; each other name asked for is a
+    // field of both schemas.
+    let text = |column: usize| -> &str { row[column].as_str().unwrap_or("") };
+    let at = |field: &str| -> &str { text(fields.iter().position(|name| *name == field).expect("a field of the schema")) };
+    let (before, after, converted) = (text(fields.len()), text(fields.len() + 1), matches!(text(row.len() - 1), "convert"));
     let origin = crate::captured::after_origin_of(at("after_origin"));
     let (original, alternative, trigger) = (at("original"), at("alternative"), at("trigger"));
     let left_field = !fields.contains(&"before_origin") || at("before_origin") == BeforeOrigin::Field.as_str();
@@ -992,6 +1072,7 @@ fn captured_question(name: &str, row: &[Value], fields: &[&'static str], tables:
         "variable" => features::variable_question(original, alternative, before, trigger),
         "dotted" => features::dotted_question(original, alternative),
         "alnum" => features::alnum_question(original, alternative, before, tables).map_err(|error| format!("{error:?}"))?,
+        "alnum-general" => taught_by_general_text(original, converted) && features::alnum_question(original, alternative, before, tables).map_err(|error| format!("{error:?}"))?,
         "hypothesis" => fields.contains(&"before_origin") && at("before_origin") == BeforeOrigin::PlannedPreviousReading.as_str(),
         "short" => left_field && features::short_question(original, before, tables).map_err(|error| format!("{error:?}"))?,
         "common" => left_field && features::common_shape(original, before, trigger, tables).map_err(|error| format!("{error:?}"))?,
@@ -1179,7 +1260,7 @@ fn typed_rows(bench: &Bench, model: &Path, texts: &[String], workers: usize) -> 
     for (index, text) in texts.iter().enumerate() {
         let choice = draw(&format!("{DEVCHAT_SEED}:choice:{text}"));
         for mode in TYPING_MODES {
-            jobs.push(Job { index, text: text.clone(), mode: mode.to_owned(), choice, prefix: String::new(), enter: false, hold: false });
+            jobs.push(Job { index, text: text.clone(), mode: mode.to_owned(), choice, prefix: String::new(), enter: false, hold: false, pause: false });
         }
     }
     let make = |worker: usize| bench.typist(model, worker, Vec::new(), false);
@@ -1483,6 +1564,7 @@ pub fn devchat(request: &DevchatRequest<'_>) -> Result<Value, String> {
 #[cfg_attr(coverage_nightly, coverage(off))]
 mod tests {
     use super::*;
+    use ks_engine::engine::EngineError;
 
     fn kinds(names: &[&str]) -> Vec<String> {
         names.iter().map(|name| (*name).to_owned()).collect()
@@ -1731,11 +1813,33 @@ mod tests {
     }
 
     #[test]
+    fn a_key_the_engine_fails_on_costs_the_word_in_hand_alone() {
+        let root = repository();
+        let bench = Bench::new(&root.join("resources")).expect("a bench");
+        let mut typist = bench.typist(&root.join("resources/models/context_policy_v1.json"), 8, Vec::new(), false).expect("a typist");
+        let typed = |typist: &mut Typist, fails: bool| -> String {
+            let mut session = typist.session(0, false).expect("an engine");
+            for key in "ghbdtn".chars() {
+                Typist::press(&mut session, &key.to_string());
+            }
+            Typist::recover(&mut session, if fails { Err(EngineError("1".to_owned())) } else { Ok(()) });
+            for key in " ghbdtn ".chars() {
+                Typist::press(&mut session, &key.to_string());
+            }
+            typist.finish(session)
+        };
+        // The first word decided leaves the Russian layout on, and the same keys type the second one in it.
+        assert_eq!(typed(&mut typist, false), "привет привет ");
+        assert_eq!(typed(&mut typist, true), "ghbdtn привет ");
+        let _ = std::fs::remove_dir_all(&typist.folder);
+    }
+
+    #[test]
     fn a_message_the_engine_fails_on_is_an_error_and_the_next_one_is_typed() {
         let root = repository();
         let bench = Bench::new(&root.join("resources")).expect("a bench");
         let mut typist = bench.typist(&root.join("resources/models/context_policy_v1.json"), 7, Vec::new(), false).expect("a typist");
-        let job = |text: &str, mode: &str| Job { index: 0, text: text.to_owned(), mode: mode.to_owned(), choice: 0, prefix: String::new(), enter: false, hold: false };
+        let job = |text: &str, mode: &str| Job { index: 0, text: text.to_owned(), mode: mode.to_owned(), choice: 0, prefix: String::new(), enter: false, hold: false, pause: false };
         // No word to cut letters out of, and letters no key of the Russian layout types: nothing is edited.
         assert_eq!(typist.evaluate(&job("да нет", EDIT_MODE)), Ok(None));
         assert_eq!(typist.evaluate(&job("кіііііі", EDIT_MODE)), Ok(None));

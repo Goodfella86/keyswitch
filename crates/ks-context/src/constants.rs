@@ -366,6 +366,15 @@ pub const ALNUM_RATIO_BOUND: i64 = 8;
 // letters-and-digits table counts patterns besides whole tokens, for the tokens too rare to be counted whole.
 pub const ALNUM_PATTERN_DIGIT: char = '#';
 
+// A Latin token counted in this bucket or above (CONTEXT_TERM_FREQUENCY_BUCKET_BOUNDS: fifty times) asks the
+// letters-and-digits head of a letter before digits Russian text never writes in that number (`р264` for `h264`); one
+// counted less often, and less often than the letter with other numbers of digits, does not (`м10`, the bolt, for `v10`).
+pub const ALNUM_COMMON_LATIN_BUCKET: usize = 2;
+
+// Every feature of the letters-and-digits head of a name of one capital letter and digits ends so
+// (context_action_features.capital_name): `М4` is read apart from `м4`.
+pub const ALNUM_CAPITAL_NAME_SUFFIX: &str = ":capital";
+
 // The question about the next word of a waiting word asked with that word's other reading before it (engine
 // decide_after_waiting_word, ContextEvidence.before_origin) has evidence of its own under this prefix: the hypothesis
 // head (context_action_features.hypothesis_question). `тыв` after `tot ` (`еще тыв`, a typo of `ты`) read as the keys of

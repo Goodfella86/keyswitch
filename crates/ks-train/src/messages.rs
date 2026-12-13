@@ -11,8 +11,8 @@ use flate2::read::MultiGzDecoder;
 use flate2::write::GzEncoder;
 use indexmap::IndexMap;
 use ks_context::constants::{ALNUM_HEAD_MAX_CHARACTERS, OPENING_SHORT_MAX_LETTERS, RESUME_LEADING_SIGNS, UPPER_HEAD_MAX_LETTERS, UPPER_HEAD_MIN_LETTERS};
-use ks_context::context_action_features::{alnum_pattern, common_shape, dotted_question, kept_context_reachable, letter_question, letters_and_digits, sign_token_asked, version_term_token, without_trailing_sign, words_of};
-use ks_context::context_model::{TermTables, ALNUM_CYRILLIC_PATTERNS, ALNUM_LATIN_PATTERNS};
+use ks_context::context_action_features::{alnum_pattern, common_shape, dotted_question, general_pattern, general_token, kept_context_reachable, letter_question, letters_and_digits, sign_token_asked, version_term_token, without_trailing_sign, words_of};
+use ks_context::context_model::{TermTables, ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS, ALNUM_LATIN_PATTERNS};
 use ks_engine::constants::{DOUBLE_CAPITALS, DOUBLE_CAPITALS_MIN_LETTERS};
 use ks_lang::short_words::TRUSTED_SINGLE_LETTER_WORDS;
 use ks_lang::Resources;
@@ -589,28 +589,57 @@ fn excluded_questions(members: &[PathBuf]) -> Result<HashSet<i64>, String> {
 }
 
 /// `build_alnum`: whole tokens of letters and digits in the SO training messages, by script, and their patterns
-/// (`alnum_pattern`: `p67` and `p12` are both `p##`), each counted over every such token, the rare ones too.
-pub fn build_alnum(messages: &Path, members: &[PathBuf]) -> Result<Value, String> {
+/// (`alnum_pattern`: `p67` and `p12` are both `p##`), each counted over every such token, the rare ones too; and the same
+/// of the sentences of the Leipzig corpora unpacked under `leipzig`, in sections of their own (`general_token`).
+pub fn build_alnum(messages: &Path, members: &[PathBuf], leipzig: &Path) -> Result<BTreeMap<&'static str, BTreeMap<String, i64>>, String> {
     let left_out = excluded_questions(members)?;
-    // Latin first, then Cyrillic, in each.
-    let (mut tokens, mut patterns): ([BTreeMap<String, i64>; 2], [BTreeMap<String, i64>; 2]) = Default::default();
+    let (mut technical, mut general) = (AlnumCounts::default(), AlnumCounts::default());
     for line in gz_text(&messages.join("so-train.jsonl.gz"))?.lines() {
-        let row: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
-        if left_out.contains(&row["qid"].as_i64().ok_or("a question")?) {
-            continue;
+        let row: QuestionText = serde_json::from_str(line).map_err(|error| error.to_string())?;
+        if !left_out.contains(&row.qid) {
+            technical.add(&row.text, &pystr::casefold, &alnum_pattern);
         }
-        for token in pystr::split(row["text"].as_str().ok_or("a text")?) {
-            let core = pystr::casefold(pystr::strip_chars(token, TERM_EDGE_SIGNS));
-            if core.chars().count() <= ALNUM_HEAD_MAX_CHARACTERS && letters_and_digits(&core) {
-                let script = usize::from(!pystr::isascii(&core));
-                *patterns[script].entry(alnum_pattern(&core)).or_insert(0) += 1;
-                *tokens[script].entry(core).or_insert(0) += 1;
+    }
+    leipzig_messages(leipzig, &mut |line| {
+        let row: QuestionText = serde_json::from_str(line).map_err(|error| error.to_string())?;
+        general.add(&row.text, &general_token, &general_pattern);
+        Ok(())
+    })?;
+    let ([latin, cyrillic], [latin_patterns, cyrillic_patterns]) = technical.frequent();
+    let ([general_latin, general_cyrillic], [general_latin_patterns, general_cyrillic_patterns]) = general.frequent();
+    Ok(BTreeMap::from([
+        ("cyrillic", cyrillic), (ALNUM_CYRILLIC_PATTERNS, cyrillic_patterns), ("latin", latin), (ALNUM_LATIN_PATTERNS, latin_patterns),
+        (ALNUM_GENERAL_CYRILLIC, general_cyrillic), (ALNUM_GENERAL_CYRILLIC_PATTERNS, general_cyrillic_patterns),
+        (ALNUM_GENERAL_LATIN, general_latin), (ALNUM_GENERAL_LATIN_PATTERNS, general_latin_patterns),
+    ]))
+}
+
+/// Whole tokens of letters and digits and their patterns in one kind of text: those in Latin letters first, then those in
+/// Cyrillic ones.
+#[derive(Default)]
+struct AlnumCounts {
+    tokens: [BTreeMap<String, i64>; 2],
+    patterns: [BTreeMap<String, i64>; 2],
+}
+
+impl AlnumCounts {
+    /// Counts the tokens of a text, each written by `named` and its pattern by `pattern`.
+    fn add(&mut self, text: &str, named: &dyn Fn(&str) -> String, pattern: &dyn Fn(&str) -> String) {
+        for token in pystr::split(text) {
+            let core = pystr::strip_chars(token, TERM_EDGE_SIGNS);
+            if core.chars().count() <= ALNUM_HEAD_MAX_CHARACTERS && letters_and_digits(core) {
+                let script = usize::from(!pystr::isascii(core));
+                *self.patterns[script].entry(pattern(core)).or_insert(0) += 1;
+                *self.tokens[script].entry(named(core)).or_insert(0) += 1;
             }
         }
     }
-    let frequent = |counts: BTreeMap<String, i64>| -> Value { Value::Object(counts.into_iter().filter(|(_, count)| *count >= TERM_FREQUENCY_LEAST).map(|(token, count)| (token, json!(count))).collect()) };
-    let ([latin, cyrillic], [latin_patterns, cyrillic_patterns]) = (tokens, patterns);
-    Ok(json!({"cyrillic": frequent(cyrillic), ALNUM_CYRILLIC_PATTERNS: frequent(cyrillic_patterns), "latin": frequent(latin), ALNUM_LATIN_PATTERNS: frequent(latin_patterns)}))
+
+    /// The tokens and the patterns counted often enough to be kept in the table.
+    fn frequent(self) -> ([BTreeMap<String, i64>; 2], [BTreeMap<String, i64>; 2]) {
+        let kept = |counts: BTreeMap<String, i64>| counts.into_iter().filter(|(_, count)| *count >= TERM_FREQUENCY_LEAST).collect();
+        (self.tokens.map(kept), self.patterns.map(kept))
+    }
 }
 
 /// The files ending in `suffix` of the Leipzig corpora unpacked under the directory, each in a folder `x-<corpus>`, in
@@ -2027,10 +2056,6 @@ pub fn command(arguments: &[String], root: &Path, resources: &std::sync::Arc<Res
     let required = |name: &str| option(name).ok_or_else(|| format!("{name} is required"));
     let repeated = |name: &str| -> Vec<PathBuf> { arguments.iter().enumerate().filter(|(_, argument)| *argument == name).filter_map(|(place, _)| arguments.get(place + 1)).map(PathBuf::from).collect() };
     let indented = indented_json();
-    let write_table = |table: &Value, path: &Path| -> Result<Value, String> {
-        std::fs::write(path, json_dumps(table, &indented) + "\n").map_err(|error| error.to_string())?;
-        Ok(Value::Object(table.as_object().ok_or("a table")?.iter().map(|(name, words)| (name.clone(), json!(words.as_object().map_or(0, Map::len)))).collect()))
-    };
     match arguments.first().map(String::as_str) {
         Some("messages") => {
             let out = required("--out")?;
@@ -2054,7 +2079,11 @@ pub fn command(arguments: &[String], root: &Path, resources: &std::sync::Arc<Res
             std::fs::write(required("--out")?, json_dumps(&table, &JsonOptions { ensure_ascii: false, ..JsonOptions::default() })).map_err(|error| error.to_string())?;
             Ok(Value::Object(table.as_object().ok_or("a table")?.iter().map(|(name, words)| (name.clone(), json!(words.as_object().map_or(0, Map::len)))).collect()))
         }
-        Some("alnum") => write_table(&build_alnum(&required("--messages")?, &repeated("--members"))?, &required("--out")?),
+        Some("alnum") => {
+            let table = build_alnum(&required("--messages")?, &repeated("--members"), &required("--leipzig")?)?;
+            std::fs::write(required("--out")?, ks_text::json::dumps(&table, &indented) + "\n").map_err(|error| error.to_string())?;
+            Ok(json!(table.iter().map(|(name, counts)| (*name, counts.len())).collect::<BTreeMap<&str, usize>>()))
+        }
         Some("short") => {
             let table = build_short(&required("--leipzig")?, &required("--messages")?, &repeated("--members"))?;
             std::fs::write(required("--out")?, ks_text::json::dumps(&table, &indented) + "\n").map_err(|error| error.to_string())?;

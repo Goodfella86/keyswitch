@@ -373,14 +373,18 @@ fn captured_head_frames(tools: &Tools, split: &str, options: &CapturedOptions, q
         rows.sort_by(|a, b| a.identifier.cmp(&b.identifier));
         rows.retain(|row| {
             let answer = if options.token_cap_whole { "" } else { row.action.as_str() };
-            let count = taken.entry((pystr::casefold(&row.original), answer)).or_insert(0);
+            // A name the letters-and-digits head reads apart is a token of its own: counted with `А4`, which texts write
+            // far more often, `а4` kept one or two of its 68 frames of cycle v100.
+            let token = if features::capital_name(&row.original) { row.original.clone() } else { pystr::casefold(&row.original) };
+            let count = taken.entry((token, answer)).or_insert(0);
             *count += 1;
             *count <= token_cap
         });
         // The frames of each answer the cap leaves: a recipe's convert_weight weighs the converted ones of TRAIN against
-        // the kept ones counted here.
+        // the kept ones counted here, the names read apart counted apart.
         for row in &rows {
-            counts.add(format!("after_cap:{}", row.action.as_str()));
+            let apart = if features::capital_name(&row.original) { "capital:" } else { "" };
+            counts.add(format!("after_cap:{apart}{}", row.action.as_str()));
         }
     }
     let mut report = json!({"frames": rows.len(), "by_file": counts.report(), "sample_weight": weight});

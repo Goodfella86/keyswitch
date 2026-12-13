@@ -115,7 +115,17 @@ pub const TERM_ALPHABETS: [&str; 4] = ["cyrillic", "english", "latin", "russian"
 /// Latin ones, next to the sections that count whole tokens.
 pub const ALNUM_CYRILLIC_PATTERNS: &str = "cyrillic_pattern";
 pub const ALNUM_LATIN_PATTERNS: &str = "latin_pattern";
-pub const ALNUM_ALPHABETS: [&str; 4] = ["cyrillic", ALNUM_CYRILLIC_PATTERNS, "latin", ALNUM_LATIN_PATTERNS];
+/// The sections that count the same in general Russian text (news, web and encyclopedia sentences), whose tokens the text
+/// about programs of the sections above hardly writes: `пс5` and `20кг`, and `ps5` there too. A token is counted there as
+/// `general_token` writes it. The head reads them (`alnum_evidence`), and whether it is asked does not depend on them.
+pub const ALNUM_GENERAL_CYRILLIC: &str = "general_cyrillic";
+pub const ALNUM_GENERAL_CYRILLIC_PATTERNS: &str = "general_cyrillic_pattern";
+pub const ALNUM_GENERAL_LATIN: &str = "general_latin";
+pub const ALNUM_GENERAL_LATIN_PATTERNS: &str = "general_latin_pattern";
+pub const ALNUM_ALPHABETS: [&str; 8] = [
+    "cyrillic", ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN,
+    ALNUM_GENERAL_LATIN_PATTERNS, "latin", ALNUM_LATIN_PATTERNS,
+];
 /// The section of the short-token table that counts the words of two or three letters, Cyrillic or Latin, right after a
 /// word of Cyrillic letters on a line of Russian technical text: the common-reading head reads it. The short-token head
 /// reads `cyrillic`.

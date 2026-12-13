@@ -31,7 +31,7 @@
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "20 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "typing": "20 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone, a second question about a converted word marked",
    "recipe": {
     "messages": "so-alnum-latin-train.jsonl.gz",
     "kinds": [
@@ -51,18 +51,19 @@
      "believe_ru"
     ],
     "enter_share": 0.5,
-    "hold_share": 0.5
+    "hold_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "dbb72b0bf1b95425503f9f623fd2aaa9b803497c6f1e57a6a13128a08c3fabdd",
-   "rows": 30997,
-   "unique": 16565
+   "sha256": "3f88254111a98d40a5766da0d3fd98435c0462446798115243302f9cc6c97524",
+   "rows": 33060,
+   "unique": 17706
   },
   {
    "file": "so-alnum-russian-train.jsonl.xz",
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone, a second question about a converted word marked",
    "recipe": {
     "messages": "so-alnum-russian-train.jsonl.gz",
     "kinds": [
@@ -82,18 +83,19 @@
      "believe_ru"
     ],
     "enter_share": 0.5,
-    "hold_share": 0.5
+    "hold_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "af3a1fd3e4711ce1c3385f955bd437464c44329cb1d1677b611f06946ea71798",
-   "rows": 39259,
-   "unique": 14902
+   "sha256": "35b93a7ce721dc5a55738a7b7d4725827f97185a270b58b4f522a9166b0dacfd",
+   "rows": 39732,
+   "unique": 15119
   },
   {
    "file": "so-alnum-latin-dev.jsonl.xz",
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "4 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "typing": "4 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone, a second question about a converted word marked",
    "recipe": {
     "messages": "so-alnum-latin-dev.jsonl.gz",
     "kinds": [
@@ -113,18 +115,19 @@
      "believe_ru"
     ],
     "enter_share": 0.5,
-    "hold_share": 0.5
+    "hold_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "f3b4e9671d36fcf153d49a6f6dc4e1c542c56db74d961647fa305003b3cb1a76",
-   "rows": 6178,
-   "unique": 3366
+   "sha256": "67e7ba7bcc78ca8c3ce43585090fd2b585c6d21d63331fb860c8178ac020927e",
+   "rows": 6576,
+   "unique": 3606
   },
   {
    "file": "so-alnum-russian-dev.jsonl.xz",
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; the letters-and-digits head's questions alone, a second question about a converted word marked",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the messages sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone, a second question about a converted word marked",
    "recipe": {
     "messages": "so-alnum-russian-dev.jsonl.gz",
     "kinds": [
@@ -144,18 +147,19 @@
      "believe_ru"
     ],
     "enter_share": 0.5,
-    "hold_share": 0.5
+    "hold_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "d6928260a7b9f0521ba23244536e2b8042abafb031b3b764760619f42478da1c",
-   "rows": 10019,
-   "unique": 3842
+   "sha256": "9813db559287800b677bdf550b801c1b864f89afdb7d71922010e5d29410beaf",
+   "rows": 9963,
+   "unique": 3827
   },
   {
    "file": "so-alnum-latin-alone-train.jsonl.xz",
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "20 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "typing": "20 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout, and half of the replies in small letters whatever the message wrote; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone",
    "recipe": {
     "messages": "so-alnum-latin-train.jsonl.gz",
     "kinds": [
@@ -171,18 +175,20 @@
      "correct",
      "start_wrong"
     ],
-    "alone_share": 1.0
+    "alone_share": 1.0,
+    "small_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "9a3bcea94df5d4b97845d1a0a65b0ca6651205b996cc4105544b2d22debbb772",
-   "rows": 18060,
-   "unique": 3787
+   "sha256": "533bc07100cc0498eed70fc4eced2dff010fae0e766b84ff1ed1e38e68f8d20d",
+   "rows": 18652,
+   "unique": 4008
   },
   {
    "file": "so-alnum-russian-alone-train.jsonl.xz",
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout, and half of the replies in small letters whatever the message wrote; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone",
    "recipe": {
     "messages": "so-alnum-russian-train.jsonl.gz",
     "kinds": [
@@ -198,18 +204,20 @@
      "correct",
      "start_wrong"
     ],
-    "alone_share": 1.0
+    "alone_share": 1.0,
+    "small_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "45192520cfe421d05179c18034f8be68af282259ffac4b4e4972f316098bf281",
-   "rows": 9751,
-   "unique": 1978
+   "sha256": "293d2cbd15af0345f797af7990a75e65ad0ad4f3b58ba16cc03d1ee2b99c45b0",
+   "rows": 10539,
+   "unique": 1767
   },
   {
    "file": "so-alnum-latin-alone-dev.jsonl.xz",
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "4 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "typing": "4 000 messages with a Latin token of letters and digits whose keys in the Russian layout are letters and digits, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout, and half of the replies in small letters whatever the message wrote; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone",
    "recipe": {
     "messages": "so-alnum-latin-dev.jsonl.gz",
     "kinds": [
@@ -225,18 +233,20 @@
      "correct",
      "start_wrong"
     ],
-    "alone_share": 1.0
+    "alone_share": 1.0,
+    "small_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "72463cc6a97500b6b9f55296923e2ba172811cc246140d0f0525805da445cf49",
-   "rows": 3620,
-   "unique": 1403
+   "sha256": "c30c3147b077b4549c2391a49e43a39c10a096153dc9c48ffe3f5204512e0775",
+   "rows": 3811,
+   "unique": 1474
   },
   {
    "file": "so-alnum-russian-alone-dev.jsonl.xz",
    "weight": 1.0,
    "origin": "ru.stackoverflow.com via Hugging Face IlyaGusev/ru_stackoverflow@3bfd79e5",
    "license": "CC BY-SA 4.0 (ru.stackoverflow.com texts: CC BY-SA 2.5, 3.0 or 4.0 by publication date)",
-   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout; the letters-and-digits head's questions alone",
+   "typing": "every message with Latin words and every Russian one of the split, each with a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one, each message typed as its first token of letters and digits alone and sent with Return, typed right and by a person who starts in the other layout, and half of the replies in small letters whatever the message wrote; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone",
    "recipe": {
     "messages": "so-alnum-russian-dev.jsonl.gz",
     "kinds": [
@@ -252,11 +262,143 @@
      "correct",
      "start_wrong"
     ],
-    "alone_share": 1.0
+    "alone_share": 1.0,
+    "small_share": 0.5,
+    "pause_share": 0.2
    },
-   "sha256": "e6460f67897e2a1c7992090d962f35dc6b988aec256b2613d206766660bdb04e",
-   "rows": 2467,
-   "unique": 874
+   "sha256": "162eafb63b65567bdc8daef424e72fdb3a87d5db7edcb169678482379debf3dc",
+   "rows": 2865,
+   "unique": 826
+  },
+  {
+   "file": "leipzig-alnum-russian-train.jsonl.xz",
+   "weight": 1.0,
+   "license": "CC BY 4.0 (Leipzig Corpora Collection)",
+   "origin": "Leipzig Corpora Collection, Russian news 2019-2024, newscrawl-public 2018, web 2002, ru web-public 2019 and Wikipedia 2021 (1M sentences each)",
+   "typing": "14 016 sentences of the Leipzig corpora holding a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one (ks-train select --leipzig --class alnum-russian); a fifth of the sentences typed as their first token of letters and digits alone and sent with Return; in half of them every letter small, as a chat writes them; the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the sentences sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; each message with a Russian unit (one to three digits and small Russian letters) typed a second time with the numbers of other such units of the source, as a unit takes any number; the letters-and-digits head's questions alone, and of them those about one run of Russian letters before or after one run of digits (`М4`, `3Д`, `пс5`, `10кг`) but for one small letter before digits: such text writes square and cubic metres that way (`м2`, `м3`), and a chat `м4` for `v4`; of those meant as Latin, one small letter after digits is left out too: such text writes the unit apart (`3 В`) and the name joined (`3D`), a second question about a converted word marked",
+   "recipe": {
+    "messages": "leipzig-alnum-russian-train.jsonl.gz",
+    "kinds": [
+     "prose"
+    ],
+    "count": 14016,
+    "russian_share": 1.0,
+    "seed": "capture-alnum-leipzig-train",
+    "questions": "alnum-general",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5,
+    "small_share": 0.5,
+    "alone_share": 0.2,
+    "pause_share": 0.2,
+    "number_share": 1.0
+   },
+   "sha256": "1eae1bc4857a3edfc09d2058a564e9c0ae52a8f1f08904e36adbd6d668023f52",
+   "rows": 18400,
+   "unique": 8246
+  },
+  {
+   "file": "leipzig-alnum-latin-train.jsonl.xz",
+   "weight": 1.0,
+   "license": "CC BY 4.0 (Leipzig Corpora Collection)",
+   "origin": "Leipzig Corpora Collection, Russian news 2019-2024, newscrawl-public 2018, web 2002, ru web-public 2019 and Wikipedia 2021 (1M sentences each)",
+   "typing": "22 011 sentences of the Leipzig corpora holding a Latin token of letters and digits whose keys in the Russian layout are letters and digits (ks-train select --leipzig --class alnum-latin); a fifth of the sentences typed as their first token of letters and digits alone and sent with Return; in half of them every letter small, as a chat writes them; the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the sentences sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone, and of them those about one run of Russian letters before or after one run of digits (`М4`, `3Д`, `пс5`, `10кг`) but for one small letter before digits: such text writes square and cubic metres that way (`м2`, `м3`), and a chat `м4` for `v4`; of those meant as Latin, one small letter after digits is left out too: such text writes the unit apart (`3 В`) and the name joined (`3D`), a second question about a converted word marked",
+   "recipe": {
+    "messages": "leipzig-alnum-latin-train.jsonl.gz",
+    "kinds": [
+     "prose"
+    ],
+    "count": 22011,
+    "russian_share": 0.0,
+    "seed": "capture-alnum-leipzig-train-latin",
+    "questions": "alnum-general",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5,
+    "small_share": 0.5,
+    "alone_share": 0.2,
+    "pause_share": 0.2
+   },
+   "sha256": "3e217fe2083a88d858805dada0832d2776eccdacabc93c491e939fd605a7e034",
+   "rows": 11083,
+   "unique": 5545
+  },
+  {
+   "file": "leipzig-alnum-russian-dev.jsonl.xz",
+   "weight": 1.0,
+   "license": "CC BY 4.0 (Leipzig Corpora Collection)",
+   "origin": "Leipzig Corpora Collection, Russian news 2019-2024, newscrawl-public 2018, web 2002, ru web-public 2019 and Wikipedia 2021 (1M sentences each)",
+   "typing": "3 574 sentences of the Leipzig corpora holding a Cyrillic token of letters and digits whose keys in the English layout are letters and digits (a last б or ю set aside as the engine sets it aside) and no Latin one (ks-train select --leipzig --class alnum-russian); a fifth of the sentences typed as their first token of letters and digits alone and sent with Return; in half of them every letter small, as a chat writes them; the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the sentences sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; each message with a Russian unit (one to three digits and small Russian letters) typed a second time with the numbers of other such units of the source, as a unit takes any number; the letters-and-digits head's questions alone, and of them those about one run of Russian letters before or after one run of digits (`М4`, `3Д`, `пс5`, `10кг`) but for one small letter before digits: such text writes square and cubic metres that way (`м2`, `м3`), and a chat `м4` for `v4`; of those meant as Latin, one small letter after digits is left out too: such text writes the unit apart (`3 В`) and the name joined (`3D`), a second question about a converted word marked",
+   "recipe": {
+    "messages": "leipzig-alnum-russian-dev.jsonl.gz",
+    "kinds": [
+     "prose"
+    ],
+    "count": 3574,
+    "russian_share": 1.0,
+    "seed": "capture-alnum-leipzig-dev",
+    "questions": "alnum-general",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5,
+    "small_share": 0.5,
+    "alone_share": 0.2,
+    "pause_share": 0.2,
+    "number_share": 1.0
+   },
+   "sha256": "56392fd33fa2f5daf7d1d9371ff14d69bda3efb01298889ddb1c273b607fee22",
+   "rows": 4505,
+   "unique": 2105
+  },
+  {
+   "file": "leipzig-alnum-latin-dev.jsonl.xz",
+   "weight": 1.0,
+   "license": "CC BY 4.0 (Leipzig Corpora Collection)",
+   "origin": "Leipzig Corpora Collection, Russian news 2019-2024, newscrawl-public 2018, web 2002, ru web-public 2019 and Wikipedia 2021 (1M sentences each)",
+   "typing": "5 487 sentences of the Leipzig corpora holding a Latin token of letters and digits whose keys in the Russian layout are letters and digits (ks-train select --leipzig --class alnum-latin); a fifth of the sentences typed as their first token of letters and digits alone and sent with Return; in half of them every letter small, as a chat writes them; the four typing modes and a person who forgets both the change to English and the change back (believe_ru), half of the sentences sent with Return after their last word, and in half of them the first question about a token of the class answered wait so it is asked again beside the next word; a fifth of the messages typed by a person who stops after each token of letters and digits; the letters-and-digits head's questions alone, and of them those about one run of Russian letters before or after one run of digits (`М4`, `3Д`, `пс5`, `10кг`) but for one small letter before digits: such text writes square and cubic metres that way (`м2`, `м3`), and a chat `м4` for `v4`; of those meant as Latin, one small letter after digits is left out too: such text writes the unit apart (`3 В`) and the name joined (`3D`), a second question about a converted word marked",
+   "recipe": {
+    "messages": "leipzig-alnum-latin-dev.jsonl.gz",
+    "kinds": [
+     "prose"
+    ],
+    "count": 5487,
+    "russian_share": 0.0,
+    "seed": "capture-alnum-leipzig-dev-latin",
+    "questions": "alnum-general",
+    "modes": [
+     "correct",
+     "forget_ru",
+     "forget_en",
+     "start_wrong",
+     "believe_ru"
+    ],
+    "enter_share": 0.5,
+    "hold_share": 0.5,
+    "small_share": 0.5,
+    "alone_share": 0.2,
+    "pause_share": 0.2
+   },
+   "sha256": "454506784495aad680ac68076f567c8345e73163a0de870d13a3bdbde39b9c4b",
+   "rows": 2729,
+   "unique": 1439
   }
  ]
 }

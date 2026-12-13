@@ -58,6 +58,18 @@ fn every_sign_of_a_version_an_address_or_a_point_becomes_a_dot() {
 }
 
 #[test]
+fn the_word_after_a_number_that_opens_a_message_is_decided() {
+    let mut bundle = Bundle::load(None);
+    // `2. неделю жду` and `5. ночь не сплю`: the number waits for its neighbour as it stands, and the neighbour, right as
+    // typed, has no other reading to be asked with. The engine failed here, forgot the word and reported an error; a
+    // session that does not recover stops the test.
+    for application in ["telegram", "firefox"] {
+        assert_eq!(typed(&mut bundle, application, "2. ytltk. ;le "), ("2. неделю жду ".to_owned(), 1), "{application}");
+        assert_eq!(typed(&mut bundle, application, "5. yjxm yt cgk. "), ("5. ночь не сплю ".to_owned(), 1), "{application}");
+    }
+}
+
+#[test]
 fn dots_of_the_russian_layout_a_letter_after_digits_and_signs_side_by_side_stay() {
     let mut bundle = Bundle::load(None);
     // `встреча 12.05.2024 в 12.30` with the dot key of the Russian layout.

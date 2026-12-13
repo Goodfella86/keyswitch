@@ -578,8 +578,12 @@ impl EngineCore {
     ) -> EngineResult<Option<DetectionDecision>> {
         let previous = &waiting.plan;
         let group = previous.target_group;
-        // A word waiting as it was typed has its own layout for a target, and no reading in it: the worker forgets the word.
-        let alternative = alternatives.iter().find(|entry| entry.0 == group).map(|entry| entry.1.clone()).ok_or_else(|| EngineError(group.to_string()))?;
+        // A word waiting as it was typed (`2ю` before `неделю`) has its own layout for a target, and the next word no other
+        // reading in it: nothing is asked, and each word stays as it was decided. Failing here made the worker forget the
+        // next word and report an error.
+        let Some(alternative) = alternatives.iter().find(|entry| entry.0 == group).map(|entry| entry.1.clone()) else {
+            return Ok(None);
+        };
         let reading = text_for_group(&previous.strokes, group);
         let baseline = self.planned_baseline(&decision.original, &vec![(group, alternative.clone())], decision.source_group, &reading, group)?;
         let trigger = boundary.map_or(CorrectionTrigger::Pause, |boundary| Self::trigger_for_boundary(boundary));

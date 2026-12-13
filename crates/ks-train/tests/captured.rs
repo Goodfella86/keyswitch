@@ -216,6 +216,15 @@ fn a_head_takes_the_questions_of_its_class_from_its_files() {
     assert!(left("keep") > 0 && left("convert") > 0, "{said}");
     assert_eq!(usize::try_from(left("keep") + left("convert")).expect("a count"), capped.len(), "{said}");
     // Capped whole, a token keeps one frame whatever its answers, where capped by answer `дом` keeps one of each.
+    let (whole, said) = capped_whole(&manifest, "head.jsonl.xz");
+    let tokens: BTreeSet<&str> = capped.iter().map(|row| row.original.as_str()).collect();
+    assert!(whole.len() < capped.len() && whole.len() == tokens.len(), "{said}");
+    let missing = captured_head_curriculum(&TOOLS, "train", &json!({"captured": {"train": [[manifest, "nothing.jsonl.xz"]]}, "sample_weight": 1.0}), &|_| true, "test").expect_err("no such file");
+    assert!(missing.contains("no captured file"), "{missing}");
+}
+
+/// The TRAIN frames one captured file gives with one frame of a token kept whatever its answers, and their report.
+fn capped_whole(manifest: &Path, file: &str) -> (Vec<ks_train::rows::ActionRow>, String) {
     #[derive(serde::Serialize)]
     struct WholeCap<'a> {
         captured: BTreeMap<&'a str, [(&'a Path, &'a str); 1]>,
@@ -223,13 +232,28 @@ fn a_head_takes_the_questions_of_its_class_from_its_files() {
         token_cap: i64,
         token_cap_whole: bool,
     }
-    let whole_cap = WholeCap { captured: BTreeMap::from([("train", [(manifest.as_path(), "head.jsonl.xz")])]), sample_weight: 1.0, token_cap: 1, token_cap_whole: true };
-    let options = ks_text::json::loads(ks_text::json::dumps(&whole_cap, &ks_text::JsonOptions::default())).expect("the options");
-    let (whole, said) = captured_head_curriculum(&TOOLS, "train", &options, &|_| true, "test").expect("the frames");
-    let tokens: BTreeSet<&str> = capped.iter().map(|row| row.original.as_str()).collect();
-    assert!(whole.len() < capped.len() && whole.len() == tokens.len(), "{said}");
-    let missing = captured_head_curriculum(&TOOLS, "train", &json!({"captured": {"train": [[manifest, "nothing.jsonl.xz"]]}, "sample_weight": 1.0}), &|_| true, "test").expect_err("no such file");
-    assert!(missing.contains("no captured file"), "{missing}");
+    let asked = WholeCap { captured: BTreeMap::from([("train", [(manifest, file)])]), sample_weight: 1.0, token_cap: 1, token_cap_whole: true };
+    let options = ks_text::json::loads(ks_text::json::dumps(&asked, &ks_text::JsonOptions::default())).expect("the options");
+    let (frames, report) = captured_head_curriculum(&TOOLS, "train", &options, &|_| true, "test").expect("the frames");
+    (frames, report.to_string())
+}
+
+#[test]
+fn the_cap_counts_a_name_read_apart_as_a_token_of_its_own() {
+    // `М4` is read apart from `м4` by the letters-and-digits head, so the frames of one leave the other's alone; a word's
+    // capital is the same word.
+    let kept = |original: &str, alternative: &str, before: &str| question(1, original, alternative, 1, &[("label", "keep".into()), ("before", before.into())]);
+    let rows = [
+        kept("М4", "V4", "едем по "), kept("М4", "V4", "пробка на "), kept("м4", "v4", "поставил "),
+        kept("Дом", "Ljv", "это "), kept("дом", "ljv", "мой "),
+    ];
+    let manifest = manifest_of("apart.jsonl.xz", 1, &rows);
+    let (frames, said) = capped_whole(&manifest, "apart.jsonl.xz");
+    let left: BTreeSet<String> = frames.iter().map(|row| ks_text::pystr::casefold(&row.original)).collect();
+    assert_eq!((frames.len(), left.len()), (3, 2), "{said}");
+    for counted in [r#""after_cap:capital:keep":1"#, r#""after_cap:keep":2"#] {
+        assert!(said.contains(counted), "{counted} {said}");
+    }
 }
 
 #[test]
