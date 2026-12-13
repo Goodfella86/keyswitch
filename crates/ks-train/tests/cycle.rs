@@ -941,7 +941,7 @@ case "$1" in
     [ -z "$KS_STUB_LOG" ] || echo "$CARGO_TARGET_DIR $*" >> "$KS_STUB_LOG"
     case "$CARGO_TARGET_DIR" in
       *keyswitch-candidate*) [ -z "$KS_STUB_SCRATCH_TESTS_FAIL" ] ;;
-      *) [ -z "$KS_STUB_TESTS_FAIL" ] ;;
+      *) case " $* " in *" ${KS_STUB_TESTS_FAIL:-none of them} "*) false ;; esac ;;
     esac
     exit $?
     ;;
@@ -1062,13 +1062,24 @@ fn a_candidate_is_installed_after_every_check_and_only_then() {
     assert!(held && said.contains("every check holds"), "{said}");
     let runs = std::fs::read_to_string(&log).expect("the runs");
     let (scratch, tree): (Vec<&str>, Vec<&str>) = runs.lines().filter(|line| !line.starts_with("git ")).partition(|line| line.contains("keyswitch-candidate"));
-    assert!(scratch.len() == 1 && tree.len() == 1, "{runs}");
-    assert!(scratch.iter().chain(&tree).all(|line| line.contains("--no-fail-fast") && line.contains("-p ks-replay")), "{runs}");
-    assert!(tree.iter().all(|line| line.contains("-p ks-train")) && !scratch.iter().any(|line| line.contains("-p ks-train")), "{runs}");
-    // Of the trainer's tests the one that holds the installed pair to the tree's sources is left out, by its whole name and
-    // in the tree only: the cycle changed those sources for the candidate.
-    let left_out = format!("-- --skip {} --exact", ks_train::promote::INSTALLED_SOURCES_TEST);
-    assert!(tree.iter().all(|line| line.ends_with(&left_out)) && !scratch.iter().any(|line| line.contains("--skip")), "{runs}");
+    let (trainer, engine): (Vec<&str>, Vec<&str>) = tree.into_iter().partition(|line| line.contains("-p ks-train"));
+    assert!(scratch.len() == 1 && engine.len() == 1, "{runs}");
+    assert!(scratch.iter().chain(&engine).all(|line| line.contains("-p ks-replay") && !line.contains("--skip")), "{runs}");
+    assert!(scratch.iter().chain(&engine).chain(&trainer).all(|line| line.contains("--no-fail-fast")), "{runs}");
+    // The trainer's are built, then run by the file, side by side: every file of them once, and those of its sources and its
+    // documentation. The one that holds the installed pair to the tree's sources is left out, by its whole name and in the
+    // tree only: the cycle changed those sources for the candidate.
+    assert!(trainer[0].ends_with("-p ks-train --no-run"), "{runs}");
+    let left_out = format!(" -- --skip {} --exact", ks_train::promote::INSTALLED_SOURCES_TEST);
+    let mut which: Vec<String> = trainer[1..].iter().map(|line| line.split_once("-p ks-train ").and_then(|(_, rest)| rest.strip_suffix(&left_out)).expect("a run").to_owned()).collect();
+    which.sort();
+    let mut every: Vec<String> = std::fs::read_dir(run.tree.join("crates/ks-train/tests"))
+        .expect("the files")
+        .filter_map(|entry| entry.expect("an entry").file_name().to_string_lossy().strip_suffix(".rs").map(|name| format!("--test {name}")))
+        .chain(["--lib --bins".to_owned(), "--doc".to_owned()])
+        .collect();
+    every.sort();
+    assert!(which == every && every.contains(&"--test cycle".to_owned()), "{runs}");
     assert!(run.folder.join("calibration-comparison.json").is_file());
     // The candidate's tree is a worktree made for the first check, and the next one takes the same folder to the commit: what
     // was built there is kept. One that cannot be taken to it is made anew.
@@ -1094,7 +1105,10 @@ fn a_check_that_fails_keeps_the_test_unread() {
         assert!(!held && said.contains(words) && said.contains("no test byte was read"), "{words}: {said}");
     };
     fails("KS_STUB_PENDING", "1", "uncommitted tracked files");
-    fails("KS_STUB_TESTS_FAIL", "1", "the tests of the engine and the trainer");
+    // Those of the engine, the build of the trainer's, one file of them.
+    for run_that_fails in ["-p ks-engine", "--no-run", "--test core"] {
+        fails("KS_STUB_TESTS_FAIL", run_that_fails, "the tests of the engine and the trainer");
+    }
     fails("KS_STUB_SCRATCH_TESTS_FAIL", "1", "with the candidate pair installed");
     fails("KS_STUB_FIELD", "1", "the owner's typing");
     fails("KS_STUB_BUILD", "1", "the owner's typing");

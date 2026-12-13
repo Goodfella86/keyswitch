@@ -60,18 +60,21 @@ fn together(session: &mut Session, first: char, second: char) {
 }
 
 /// Enter the hook keeps back until the engine has answered it.
-fn enter(session: &mut Session) {
-    let group = session.backend.group();
-    let event = KeyEvent {
+fn held_enter(session: &Session) -> KeyEvent {
+    KeyEvent {
         pressed: true,
         keycode: 36,
         key_name: "Return".to_owned(),
         character: "\r".to_owned(),
         characters: vec!["\r".to_owned(), "\r".to_owned()],
-        group,
+        group: session.backend.group(),
         deferred: true,
         ..KeyEvent::default()
-    };
+    }
+}
+
+fn enter(session: &mut Session) {
+    let event = held_enter(session);
     session.handle(event.clone());
     session.handle(KeyEvent { pressed: false, ..event });
     session.idle(0.3);
@@ -186,6 +189,47 @@ fn a_space_pressed_with_the_sign_makes_it_the_same_sign() {
             assert_eq!(shown(&session), expected, "early={early}: {sign}");
             bundle.give_back(session);
         }
+    }
+    bundle.clean();
+}
+
+#[test]
+fn enter_pressed_with_the_full_stop_sends_the_full_stop() {
+    // The correction of the word still waits for the sign's key to come up.
+    let mut bundle = Bundle::load(None);
+    for early in [true, false] {
+        for (sign, expected) in [('.', "смотри github."), ('?', "смотри github?")] {
+            let mut session = bundle.session("org.telegram.desktop", 1, Vec::new());
+            session.core.settings.set("detection.early_switch", early.into(), false).expect("in memory");
+            type_keys(&mut session, "смотри пшерги");
+            let sign = key(&session, sign);
+            session.backend.type_key(&sign);
+            session.handle(sign.clone());
+            let held = held_enter(&session);
+            session.handle(held.clone());
+            session.handle(KeyEvent { pressed: false, ..sign });
+            session.handle(KeyEvent { pressed: false, ..held });
+            session.idle(0.5);
+            assert_eq!(shown(&session).trim_end_matches(['\r', '\n']), expected, "early={early}");
+            bundle.give_back(session);
+        }
+    }
+    bundle.clean();
+}
+
+#[test]
+fn a_sign_typed_after_the_space_is_taken_back_is_the_same_sign() {
+    // The word had two capitals, Shift held a letter too long: the keys it was typed with are not the ones that stand.
+    let mut bundle = Bundle::load(None);
+    for (signs, expected) in [("? да ", "смотри Github? да "), (". Да ", "смотри Github. Да "), ("ы: да ", "смотри Githubs: да ")] {
+        let mut session = bundle.session("org.telegram.desktop", 1, Vec::new());
+        type_keys(&mut session, "смотри ПШерги ");
+        session.idle(0.5);
+        session.tap_named("BackSpace");
+        type_keys(&mut session, signs);
+        session.idle(0.5);
+        assert_eq!(shown(&session), expected);
+        bundle.give_back(session);
     }
     bundle.clean();
 }

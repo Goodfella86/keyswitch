@@ -68,6 +68,8 @@ pub const NATURAL_SOURCE_BOUNDARY_MIN_CHARACTERS: usize = 4;
 /// known word of at least this many letters. Shorter ones are as often a word and a sign (`vs.` is `мыю`).
 pub const WHOLE_TOKEN_WORD_MIN_LETTERS: usize = 4;
 pub const NATURAL_SOURCE_BOUNDARY_NGRAM_FLOOR: f64 = -0.25;
+/// The keys of the letter `х` as the English layout types them: a bracket opened at the end of a word, which no text has.
+pub const OPENING_BRACKETS: [&str; 2] = ["[", "{"];
 pub const PAUSE_TRAILING_MAX_KEYS: usize = 8;
 /// The longest run of letters a pause takes for the start of a word still being typed (`word_begun`); the shortest is
 /// `PAUSE_WORD_START_LETTERS`, and as many words begin with either: `PAUSE_WORD_START_MIN_WORDS`, or fewer words that

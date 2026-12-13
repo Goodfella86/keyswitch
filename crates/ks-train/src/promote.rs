@@ -14,6 +14,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 const CONTEXT_ARTIFACT: &str = "context-action.json";
 const CONTEXT_SEAL: &str = "candidate-seal.json";
@@ -30,6 +32,10 @@ const PROGRAM_CRATES: [&str; 6] = ["ks-text", "ks-lang", "ks-context", "ks-engin
 /// The trainer's tests run in the tree only: they hold the kept records (the release receipt, the engine replays of the
 /// boundary and prefix models) to the installed pair, and a candidate has no receipt before its sealed test is read.
 const TRAINER_CRATE: &str = "ks-train";
+/// The trainer's test files, in the tree, and how many of them run side by side: one after another they take forty minutes,
+/// most of it on one core, and the longest of them takes nine.
+const TRAINER_TEST_FILES: &str = "crates/ks-train/tests";
+const TRAINER_RUNS_AT_ONCE: usize = 4;
 /// The folder of the candidate's tree, in the folder for temporary files: kept, with what was built in it.
 const CANDIDATE_TREE: &str = "keyswitch-candidate";
 /// The one test of the trainer the preflight leaves out: it holds the installed pair to the bytes of the sources the tree
@@ -68,16 +74,62 @@ fn run(command: &mut Command, label: &str) -> bool {
     command.status().is_ok_and(|status| status.success())
 }
 
-/// The tests of the program's crates in a tree, every test binary run whatever an earlier one says, so that a failure
-/// names all the others.
-fn tests_of(tree: &Path) -> Command {
+/// The tests of a tree, every test binary run whatever an earlier one says, so that a failure names all the others.
+fn tests(tree: &Path) -> Command {
     let mut command = Command::new("cargo");
     // A tree's tests read files beside their sources, whose paths are compiled in: a target folder of its own.
     command.current_dir(tree).env("CARGO_TARGET_DIR", tree.join("target")).args(["test", "--profile", "parity", "--no-fail-fast"]);
+    command
+}
+
+/// The tests of the program's crates in a tree.
+fn tests_of(tree: &Path) -> Command {
+    let mut command = tests(tree);
     for name in PROGRAM_CRATES {
         command.args(["-p", name]);
     }
     command
+}
+
+/// The runs that together are every test of the trainer: one for each file of its tests, the files with the most in them
+/// first, and those of its sources and of its documentation.
+fn trainer_runs(tree: &Path) -> Result<Vec<Vec<String>>, String> {
+    let folder = tree.join(TRAINER_TEST_FILES);
+    let told = |error: std::io::Error| format!("{}: {error}", folder.display());
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(&folder).map_err(told)? {
+        let entry = entry.map_err(told)?;
+        if let Some(name) = entry.file_name().to_string_lossy().strip_suffix(".rs") {
+            files.push((std::cmp::Reverse(entry.metadata().map_err(told)?.len()), name.to_owned()));
+        }
+    }
+    files.sort();
+    let own = [vec!["--lib".to_owned(), "--bins".to_owned()], vec!["--doc".to_owned()]];
+    Ok(files.into_iter().map(|(_, name)| vec!["--test".to_owned(), name]).chain(own).collect())
+}
+
+/// Whether the trainer's tests hold in a tree: built once, then run `TRAINER_RUNS_AT_ONCE` side by side, each telling what
+/// it said when it is over.
+fn trainer_tests_hold(tree: &Path) -> Result<bool, String> {
+    if !run(tests(tree).args(["-p", TRAINER_CRATE, "--no-run"]), "the tests of the trainer built") {
+        return Ok(false);
+    }
+    let (runs, held) = (Mutex::new(trainer_runs(tree)?.into_iter()), AtomicBool::new(true));
+    let next = || runs.lock().unwrap_or_else(PoisonError::into_inner).next();
+    std::thread::scope(|scope| {
+        for _ in 0..TRAINER_RUNS_AT_ONCE {
+            scope.spawn(|| {
+                while let Some(which) = next() {
+                    let output = tests(tree).args(["-p", TRAINER_CRATE]).args(&which).args(["--", "--skip", INSTALLED_SOURCES_TEST, "--exact"]).output();
+                    let passed = output.as_ref().is_ok_and(|output| output.status.success());
+                    let said = output.map_or_else(|error| error.to_string(), |output| format!("{}{}", String::from_utf8_lossy(&output.stderr), String::from_utf8_lossy(&output.stdout)));
+                    println!("$ the tests of the trainer, {}: {}\n{said}", which.join(" "), if passed { "held" } else { "FAILED" });
+                    held.fetch_and(passed, Ordering::Relaxed);
+                }
+            });
+        }
+    });
+    Ok(held.into_inner())
 }
 
 /// The tree the candidate pair is put into for the program's tests, with the lock that keeps it for one promotion at a
@@ -168,7 +220,9 @@ fn preflight(request: &PromoteRequest<'_>) -> Result<Vec<String>, String> {
         Ok(short) => failures.extend(short.iter().map(|profile| format!("the calibration nets less than the installed pair's in the {profile} profile: the quality ratchet would refuse the install"))),
         Err(error) => failures.push(format!("the calibration could not be compared with the installed pair's: {error}")),
     }
-    if !run(tests_of(root).args(["-p", TRAINER_CRATE, "--", "--skip", INSTALLED_SOURCES_TEST, "--exact"]), "the tests of the engine and the trainer") {
+    // The trainer's are run whatever the engine's say: a promotion that stops names everything it would stop for.
+    let engine = run(&mut tests_of(root), "the tests of the engine");
+    if !trainer_tests_hold(root)? || !engine {
         failures.push("the tests of the engine and the trainer".to_owned());
     }
     if failures.is_empty() {

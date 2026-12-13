@@ -642,14 +642,19 @@ fn pause_mid_word_layout_letter_and_ortho_inline_term_revisit() {
     assert_eq!(session.backend.text().iter().collect::<String>(), "перехвата ");
     bundle.give_back(session);
 
-    // Without prefix indexes (e.g. context-only replay engines), mid-word pause falls back safely instead of panicking.
-    let mut session = bundle.session("firefox", 0, Vec::new());
-    no_early(&mut session);
-    session.core.prefix_indexes.clear();
-    keys(&mut session, "gtht[");
-    session.idle(1.0);
-    assert_eq!(session.backend.text().iter().collect::<String>(), "пере[");
-    bundle.give_back(session);
+    // A start the prefix index knows goes on with its letter (`полож…`); without the indexes (e.g. context-only replay
+    // engines) the mid-word pause falls back safely instead of panicking. No word ends in `[`, with them or without.
+    for (indexes, seq, expected) in [(true, "gjkj;", "полож"), (false, "gjkj;", "поло;"), (false, "gtht[", "перех")] {
+        let mut session = bundle.session("firefox", 0, Vec::new());
+        no_early(&mut session);
+        if !indexes {
+            session.core.prefix_indexes.clear();
+        }
+        keys(&mut session, seq);
+        session.idle(1.0);
+        assert_eq!(session.backend.text().iter().collect::<String>(), expected, "{seq}, indexes={indexes}");
+        bundle.give_back(session);
+    }
 
     // 2. Genuine trailing punctuation on Pause still splits: short stem (`n,`), zero target continuations (`ghbdtn,`),
     // base-lexicon target stem more frequent than continuations (`ghb,` = `при,` vs `приб…`), and known source stem (`hello.`).

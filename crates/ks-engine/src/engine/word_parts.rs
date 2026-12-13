@@ -3,7 +3,7 @@
 use super::decide::WordOptions;
 use super::logging::technical_event;
 use super::*;
-use crate::constants::{JOINED_HEAD_KEPT_GROUP, JOINED_HEAD_UNASKED_ACTION, MANUAL_LAYOUT_KEPT_REASON};
+use crate::constants::{JOINED_HEAD_KEPT_GROUP, JOINED_HEAD_UNASKED_ACTION, MANUAL_LAYOUT_KEPT_REASON, OPENING_BRACKETS};
 use ks_context::constants::SHORT_HEAD_MIN_RUSSIAN_BUCKET;
 use ks_context::context_action_features::digit_dot_question;
 use ks_context::context_model::bucket_of;
@@ -105,6 +105,27 @@ impl EngineCore {
         })
     }
 
+    /// Whether a token the boundary model splits `signs` off is one word of the other layout all the same.
+    ///
+    /// The model reads the lexicon alone, which lacks many forms of its words: it split `cthdbcf[` (`сервисах`) into
+    /// `сервиса` and a bracket, `utythfwb.` (`генерацию`) into `генераци` and a full stop. Of 1 228 words that end in such
+    /// a letter it spoiled 30 so, and 18 of them are whole now (13.12.2026, the early switch off). No word ends in an
+    /// opening bracket, and what is left of the other split is written nowhere, while text writes the whole. The split
+    /// stands where this layout writes a word before the sign (`list[`).
+    fn one_word_of_the_other_layout(&self, strokes: &[Stroke], signs: usize, source_group: i64, target: i64) -> bool {
+        let (whole, stem) = (pystr::casefold(&text_for_group(strokes, target)), &strokes[..strokes.len() - signs]);
+        let bracket = strokes.last().is_some_and(|last| OPENING_BRACKETS.contains(&last.character.as_str()));
+        pystr::isalpha(&whole)
+            && !self.written(&pystr::casefold(&text_for_group(stem, source_group)), source_group)
+            && (bracket || (self.written(&whole, target) && !self.written(&pystr::casefold(&text_for_group(stem, target)), target)))
+    }
+
+    /// Whether the lexicon of a layout's language or its prose knows `word`.
+    fn written(&self, word: &str, group: i64) -> bool {
+        self.model(group).frequencies.contains(word)
+            || prose_of(&self.layout_name(group)).is_some_and(|prose| self.term_frequency().is_ok_and(|table| table.term(prose).count(word) > 0))
+    }
+
     /// The word's keys, the signs split off its end, whether its segmentation is certain, and
     /// whether the boundary model, asked, could not split it (it abstained).
     pub fn completed_word(&mut self, strokes: &[Stroke], source_group: i64) -> (Strokes, Strokes, bool, bool) {
@@ -165,6 +186,7 @@ impl EngineCore {
                 None => (whole(), Vec::new(), false, true),
             },
             Some(0) => (whole(), Vec::new(), true, false),
+            Some(length) if self.one_word_of_the_other_layout(strokes, length, source_group, target) => (whole(), Vec::new(), true, false),
             Some(length) => (strokes[..strokes.len() - length].to_vec(), strokes[strokes.len() - length..].to_vec(), true, false),
         }
     }

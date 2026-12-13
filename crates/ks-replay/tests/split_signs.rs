@@ -10,11 +10,13 @@ use ks_config::constants::DETECTION_EARLY_SWITCH;
 use ks_context::{ContextAction, ContextPrediction};
 use ks_replay::harness::{Bundle, KEYS};
 
+const ENGLISH: usize = 0;
 const RUSSIAN: usize = 1;
 
-/// What the model is asked about while `text` is typed with the keys of the Russian layout, it keeping every word.
-fn asked(bundle: &mut Bundle, text: &str) -> Vec<String> {
-    let mut session = bundle.session("app", 1, Vec::new());
+/// What the model is asked about while `text` is typed with the keys of a layout, it keeping every word.
+fn asked(bundle: &mut Bundle, layout: usize, text: &str) -> Vec<String> {
+    let group = i32::from(layout == RUSSIAN);
+    let mut session = bundle.session("app", group, Vec::new());
     session.core.settings.write(DETECTION_EARLY_SWITCH, false, false).expect("in memory");
     let originals = Arc::new(Mutex::new(Vec::new()));
     let seen = originals.clone();
@@ -23,15 +25,15 @@ fn asked(bundle: &mut Bundle, text: &str) -> Vec<String> {
         ContextPrediction { action: ContextAction::Keep, probability: 1.0, probabilities: [1.0, 0.0, 0.0, 0.0], model_version: "test".to_owned(), supported: true }
     }));
     for character in text.chars() {
-        let key = KEYS.iter().find(|key| key.characters[RUSSIAN] == character).unwrap_or_else(|| panic!("no key types {character:?}"));
+        let key = KEYS.iter().find(|key| key.characters[layout] == character).unwrap_or_else(|| panic!("no key types {character:?}"));
         let strings = key.strings();
         session.tap(KeyEvent {
             pressed: true,
             keycode: key.keycode,
             key_name: key.characters[0].to_string(),
-            character: strings[RUSSIAN].clone(),
+            character: strings[layout].clone(),
             characters: strings,
-            group: 1,
+            group,
             ..KeyEvent::default()
         });
     }
@@ -46,11 +48,26 @@ fn asked(bundle: &mut Bundle, text: &str) -> Vec<String> {
 #[test]
 fn a_short_token_russian_text_writes_whole_is_asked_about_whole() {
     let mut bundle = Bundle::load(None);
-    let whole = asked(&mut bundle, "поступил в вшэ ");
+    let whole = asked(&mut bundle, RUSSIAN, "поступил в вшэ ");
     assert!(whole.contains(&"вшэ".to_owned()), "{whole:?}");
     assert!(!whole.contains(&"вш".to_owned()), "{whole:?}");
     // A token no table counts still loses the signs off its end: `руддщб` is asked about as `руддщ` (`hello`).
-    let split = asked(&mut bundle, "руддщб ");
+    let split = asked(&mut bundle, RUSSIAN, "руддщб ");
     assert!(split.contains(&"руддщ".to_owned()), "{split:?}");
+    bundle.clean();
+}
+
+/// A Russian word whose last letter is a sign of the English layout, in a form the lexicon lacks: `cthdbcf[` is `сервисах`,
+/// not `сервиса[`, and `utythfwb.` is `генерацию`, not `генераци.`. A sign that is one is split off as before.
+#[test]
+fn a_word_of_the_other_layout_is_not_cut_at_its_last_letter() {
+    let mut bundle = Bundle::load(None);
+    let mut last = |text: &str| asked(&mut bundle, ENGLISH, text).pop().expect("a question");
+    for whole in ["cthdbcf[", "utythfwb."] {
+        assert_eq!(last(&format!("{whole} ")), whole);
+    }
+    for (typed, word) in [("ghbdtn. ", "ghbdtn"), ("list[ ", "list")] {
+        assert_eq!(last(typed), word);
+    }
     bundle.clean();
 }
