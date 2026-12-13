@@ -4,7 +4,7 @@
 //! name set twice keeps its first place, as in a Python `dict`. `FeatureMap` is an `IndexMap` for that.
 
 use ks_cast::To as _;
-use crate::constants::{ACTION_FEATURE_BEFORE_CONTEXT_CHARACTERS, ACTION_FEATURE_NGRAM_ORDERS, ACTION_FEATURE_CHARACTER_WEIGHT_CAP, ACTION_FEATURE_WORD_SCORE_BOUND, ACTION_FEATURE_RAW_NGRAM_SCORE_BOUND, ACTION_FEATURE_FREQUENCY_CAP, ACTION_FEATURE_AFTER_CONTEXT_CHARACTERS, ACTION_FEATURE_CAPITALS_MIN_LETTERS, KEPT_CONTEXT_WORD_MAX_CHARACTERS, PLANNED_CONTEXT_AFTER_MAX_CHARACTERS, PLANNED_CONTEXT_WORD_MAX_CHARACTERS, ACTION_FEATURE_LENGTH_BUCKET_MAX_CHARACTERS, ACTION_FEATURE_FIELD_LABEL_MAX_CHARACTERS, ACTION_FEATURE_WORD_MAX_CHARACTERS, ACTION_FEATURE_NEIGHBOUR_WORD_COUNT, ACTION_FEATURE_NEIGHBOUR_WORD_MAX_CHARACTERS, ACTION_FEATURE_WHITESPACE_MAX_CHARACTERS, ACTION_FEATURE_SHORT_TEXT_CHARACTERS, ACTION_FEATURE_APPLICATION_NAME_CHARACTERS, ACTION_FEATURE_APPLICATION_TOKEN_COUNT, ACTION_FEATURE_ORTHO_SCORE_BOUND, KEPT_FEATURE_PREFIX, LETTER_FEATURE_PREFIX, NEIGHBOUR_HYPHENS, LETTER_VERSION_SIGNS, LETTER_SENTENCE_END_SIGNS, LETTER_SPAN_LEN_CAP, LETTER_PROSE_MIN_COUNT, LETTER_ENGLISH_WORDS, LETTER_DOMINANCE_HIGH, LETTER_WORD_LEN_CAP, CAPITALS_FEATURE_PREFIX, ALONE_FEATURE_PREFIX, START_FEATURE_PREFIX, ABBREVIATION_FEATURE_PREFIX, UNKNOWN_FEATURE_PREFIX, JOINED_FEATURE_PREFIX, CAPITALS_HEAD_MIN_LETTERS, CAPITALS_HEAD_MAX_LETTERS, ALONE_COUNT_RATIO_BOUND, ABBREVIATION_NON_INITIAL_LETTERS, LATIN_ABBREVIATION_FEATURE_PREFIX, ALONE_HEAD_LETTERS, START_HEAD_MIN_LETTERS, START_DELTA_BAND_WIDTH, START_DELTA_BANDS, RESUME_LEADING_SIGNS, OPENING_SHORT_MAX_LETTERS, RESUME_FEATURE_PREFIX, UNKNOWN_HEAD_MIN_CHARACTERS, UNKNOWN_HEAD_SIGN_KEY_LETTERS, TERM_HEAD_MIN_LETTERS, TERM_HEAD_TRAILING_SIGNS, TERM_HEAD_LEADING_SIGN, TERM_HEAD_MIN_LATIN_BUCKET, TERM_FEATURE_PREFIX, TERM_HEAD_ENDING_LETTERS, TERM_HEAD_ENDING_BUCKET_MAX, TERM_FRAGMENT_MIN_ENDING_BUCKET, FIRST_FEATURE_PREFIX, VARIABLE_HEAD_TRIGGERS, VARIABLE_CODE_CONTEXT_CHARACTERS, VARIABLE_CODE_SIGNS, VARIABLE_FEATURE_PREFIX, CYRLETTER_HEAD_TRIGGERS, CYRLETTER_FEATURE_PREFIX, DIGIT_DOT_HEAD_TRIGGERS, DIGIT_DOT_SIGN_LETTERS, DIGIT_DOT_SIGNS, DIGIT_DOT_FEATURE_PREFIX, QUOTE_HEAD_TRIGGERS, QUOTE_HEAD_SIGNS, QUOTE_FEATURE_PREFIX, DASH_HEAD_TRIGGERS, DASH_HEAD_MAX_DASHES, DASH_FEATURE_PREFIX, SIGN_DASH, SIGN_TOKEN_MAX_CHARACTERS, SIGN_OPERATOR_SIGNS, SIGN_FEATURE_PREFIX, DOTTED_PART_MAX_LETTERS, DOTTED_FEATURE_PREFIX, ALNUM_HEAD_MAX_CHARACTERS, ALNUM_SHAPE_MAX_RUNS, ALNUM_RUN_LENGTH_MAX, ALNUM_RATIO_BOUND, ALNUM_FEATURE_PREFIX, ALNUM_PATTERN_DIGIT, ALNUM_CAPITAL_NAME_SUFFIX, NUMBERED_FEATURE_PREFIX, ALNUM_COMMON_LATIN_BUCKET, BRIEF_HEAD_LETTERS, BRIEF_SETTLED_MIN_COUNT, BRIEF_SETTLED_OTHER_MAXIMUM, BRIEF_SETTLED_DOMINANCE, BRIEF_KNOWN_MIN_COUNT, BRIEF_KNOWN_DOMINANCE, KNOWN_REPLY_FEATURE_PREFIX, BRIEF_RATIO_BOUND, BRIEF_FEATURE_PREFIX, HYPOTHESIS_MAGNITUDE_MAX, HYPOTHESIS_RATIO_BOUND, HYPOTHESIS_FEATURE_PREFIX, SHORT_HEAD_LETTERS, SHORT_HEAD_MIN_RUSSIAN_BUCKET, SHORT_HEAD_MAX_LATIN_BUCKET, SHORT_MAGNITUDE_MAX, SHORT_RATIO_BOUND, SHORT_FEATURE_PREFIX, SLIP_HEAD_MIN_LETTERS, SLIP_HEAD_MAX_LATIN_BUCKET, SLIP_PROBABILITY_BANDS, SLIP_ORTHO_BAND_WIDTH, SLIP_ORTHO_BANDS, SLIP_BEFORE_MAGNITUDE_STEP, SLIP_FEATURE_PREFIX, UPPER_FEATURE_PREFIX, UPPER_HEAD_MIN_LETTERS, UPPER_HEAD_MAX_LETTERS, UPPER_MAGNITUDE_MAX, UPPER_RATIO_BOUND, UPPER_ALIVE_MIN_CAPITALS, UPPER_ALIVE_MAX_ORDERS, UPPER_WORD_MIN_PROSE, COMMON_FEATURE_PREFIX, COMMON_HEAD_TRIGGERS, COMMON_HEAD_MIN_FOLLOWING_LEAN, FEEL_FEATURE_PREFIX, FEEL_DECISIVE_GAP, FEEL_GAP_BAND_WIDTH, FEEL_GAP_BANDS, FEEL_TYPED_BAND_WIDTH, FEEL_TYPED_BANDS};
+use crate::constants::{ACTION_FEATURE_BEFORE_CONTEXT_CHARACTERS, ACTION_FEATURE_NGRAM_ORDERS, ACTION_FEATURE_CHARACTER_WEIGHT_CAP, ACTION_FEATURE_WORD_SCORE_BOUND, ACTION_FEATURE_RAW_NGRAM_SCORE_BOUND, ACTION_FEATURE_FREQUENCY_CAP, ACTION_FEATURE_AFTER_CONTEXT_CHARACTERS, ACTION_FEATURE_CAPITALS_MIN_LETTERS, KEPT_CONTEXT_WORD_MAX_CHARACTERS, PLANNED_CONTEXT_AFTER_MAX_CHARACTERS, PLANNED_CONTEXT_WORD_MAX_CHARACTERS, ACTION_FEATURE_LENGTH_BUCKET_MAX_CHARACTERS, ACTION_FEATURE_FIELD_LABEL_MAX_CHARACTERS, ACTION_FEATURE_WORD_MAX_CHARACTERS, ACTION_FEATURE_NEIGHBOUR_WORD_COUNT, ACTION_FEATURE_NEIGHBOUR_WORD_MAX_CHARACTERS, ACTION_FEATURE_WHITESPACE_MAX_CHARACTERS, ACTION_FEATURE_SHORT_TEXT_CHARACTERS, ACTION_FEATURE_APPLICATION_NAME_CHARACTERS, ACTION_FEATURE_APPLICATION_TOKEN_COUNT, ACTION_FEATURE_ORTHO_SCORE_BOUND, KEPT_FEATURE_PREFIX, LETTER_FEATURE_PREFIX, NEIGHBOUR_HYPHENS, LETTER_VERSION_SIGNS, LETTER_SENTENCE_END_SIGNS, LETTER_SPAN_LEN_CAP, LETTER_PROSE_MIN_COUNT, LETTER_ENGLISH_WORDS, LETTER_DOMINANCE_HIGH, LETTER_WORD_LEN_CAP, CAPITALS_FEATURE_PREFIX, ALONE_FEATURE_PREFIX, START_FEATURE_PREFIX, ABBREVIATION_FEATURE_PREFIX, UNKNOWN_FEATURE_PREFIX, JOINED_FEATURE_PREFIX, CAPITALS_HEAD_MIN_LETTERS, CAPITALS_HEAD_MAX_LETTERS, ALONE_COUNT_RATIO_BOUND, ABBREVIATION_NON_INITIAL_LETTERS, LATIN_ABBREVIATION_FEATURE_PREFIX, ALONE_HEAD_LETTERS, START_HEAD_MIN_LETTERS, START_DELTA_BAND_WIDTH, START_DELTA_BANDS, RESUME_LEADING_SIGNS, OPENING_SHORT_MAX_LETTERS, RESUME_FEATURE_PREFIX, UNKNOWN_HEAD_MIN_CHARACTERS, UNKNOWN_HEAD_SIGN_KEY_LETTERS, TERM_HEAD_MIN_LETTERS, TERM_HEAD_TRAILING_SIGNS, TERM_HEAD_LEADING_SIGN, TERM_HEAD_MIN_LATIN_BUCKET, TERM_FEATURE_PREFIX, TERM_HEAD_ENDING_LETTERS, TERM_HEAD_ENDING_BUCKET_MAX, TERM_FRAGMENT_MIN_ENDING_BUCKET, FIRST_FEATURE_PREFIX, VARIABLE_HEAD_TRIGGERS, VARIABLE_CODE_CONTEXT_CHARACTERS, VARIABLE_CODE_SIGNS, VARIABLE_FEATURE_PREFIX, CYRLETTER_HEAD_TRIGGERS, CYRLETTER_FEATURE_PREFIX, DIGIT_DOT_HEAD_TRIGGERS, DIGIT_DOT_SIGN_LETTERS, DIGIT_DOT_SIGNS, DIGIT_DOT_FEATURE_PREFIX, QUOTE_HEAD_TRIGGERS, QUOTE_HEAD_SIGNS, QUOTE_FEATURE_PREFIX, DASH_HEAD_TRIGGERS, DASH_HEAD_MAX_DASHES, DASH_FEATURE_PREFIX, SIGN_DASH, SIGN_TOKEN_MAX_CHARACTERS, SIGN_OPERATOR_SIGNS, SIGN_FEATURE_PREFIX, DOTTED_PART_MAX_LETTERS, DOTTED_FEATURE_PREFIX, ALNUM_HEAD_MAX_CHARACTERS, ALNUM_SHAPE_MAX_RUNS, ALNUM_RUN_LENGTH_MAX, ALNUM_RATIO_BOUND, ALNUM_FEATURE_PREFIX, ALNUM_PATTERN_DIGIT, ALNUM_CAPITAL_NAME_SUFFIX, NUMBERED_FEATURE_PREFIX, NUMBERED_LATIN_LETTERS_MIN_LEAN, ALNUM_COMMON_LATIN_BUCKET, BRIEF_HEAD_LETTERS, BRIEF_SETTLED_MIN_COUNT, BRIEF_SETTLED_OTHER_MAXIMUM, BRIEF_SETTLED_DOMINANCE, BRIEF_KNOWN_MIN_COUNT, BRIEF_KNOWN_DOMINANCE, KNOWN_REPLY_FEATURE_PREFIX, BRIEF_RATIO_BOUND, BRIEF_FEATURE_PREFIX, HYPOTHESIS_MAGNITUDE_MAX, HYPOTHESIS_RATIO_BOUND, HYPOTHESIS_FEATURE_PREFIX, SHORT_HEAD_LETTERS, SHORT_HEAD_MIN_RUSSIAN_BUCKET, SHORT_HEAD_MAX_LATIN_BUCKET, SHORT_MAGNITUDE_MAX, SHORT_RATIO_BOUND, SHORT_FEATURE_PREFIX, SLIP_HEAD_MIN_LETTERS, SLIP_HEAD_MAX_LATIN_BUCKET, SLIP_PROBABILITY_BANDS, SLIP_ORTHO_BAND_WIDTH, SLIP_ORTHO_BANDS, SLIP_BEFORE_MAGNITUDE_STEP, SLIP_FEATURE_PREFIX, UPPER_FEATURE_PREFIX, UPPER_HEAD_MIN_LETTERS, UPPER_HEAD_MAX_LETTERS, UPPER_MAGNITUDE_MAX, UPPER_RATIO_BOUND, UPPER_ALIVE_MIN_CAPITALS, UPPER_ALIVE_MAX_ORDERS, UPPER_WORD_MIN_PROSE, COMMON_FEATURE_PREFIX, COMMON_HEAD_TRIGGERS, COMMON_HEAD_MIN_FOLLOWING_LEAN, FEEL_FEATURE_PREFIX, FEEL_DECISIVE_GAP, FEEL_GAP_BAND_WIDTH, FEEL_GAP_BANDS, FEEL_TYPED_BAND_WIDTH, FEEL_TYPED_BANDS};
 use crate::context_model::{bucket_of, term_bucket, AfterOrigin, BeforeOrigin, ContextEvidence, TermTables, ALNUM_APART_CYRILLIC, ALNUM_APART_LATIN, ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS, ALNUM_LATIN_PATTERNS, SHORT_AFTER_CYRILLIC, TERM_EDGE_SIGNS};
 use crate::feature_arena::{with_two_arenas, FeatureArena, StackStr};
 use indexmap::IndexMap;
@@ -2188,14 +2188,17 @@ fn letters_beside_digits(original: &str, alternative: &str, before: &str) -> Opt
 /// (`letters_beside_digits`): the class of the head of numbered names and units. `ту144` and `140кг` are meant as typed,
 /// `ко45` is `rj45` typed in the Russian layout and `2аф` `2fa`.
 ///
-/// It is asked whenever anything is known of either reading: the token or its pattern in any section of
-/// context-alnum-frequency.json, each of its parts with another number (`weakest_part`), its letters in prose or among
-/// terms, or either reading earlier in the text. Until cycle v101 the head of `alnum_question` answered the ones whose token
-/// or pattern the table counted, and the frozen model, fitted before that head was, the rest: on the sets read in that
-/// cycle it turned 155 of 1 636 such Russian tokens into Latin letters (`вл80`, `140кг`, `кв17`) and left 252 of 447 Latin
-/// ones in Russian letters (`ьш11` for `mi11`), while general text writes their letters apart from a number. Of a token
-/// nothing is known of (`7йцв` for `7qwd`) the head has nothing to say, and the frozen model, which reads the letters
-/// themselves, answers as before.
+/// It is asked when a text counts the token or its pattern in either reading (`TokenCounts::joined`), or speaks for one
+/// reading of the two: their rarest parts with other numbers, or their letters alone, are counted in different orders
+/// (`weakest_part`, `letters_in_text`), or either reading stands earlier in the text. Where no text writes the letters with a
+/// number, letters alone a little commoner in the Latin reading ask nothing (`NUMBERED_LATIN_LETTERS_MIN_LEAN`).
+///
+/// Until cycle v101 the head of `alnum_question` answered the tokens the table counted, and the frozen model, fitted before
+/// that head was, the rest: on the sets read in that cycle it turned 155 of 1 636 such Russian tokens into Latin letters
+/// (`вл80`, `140кг`, `кв17`) and left 252 of 447 Latin ones in Russian letters (`ьш11` for `mi11`), while general text writes
+/// their letters apart from a number. Of a token nothing is known of (`7йцв` for `7qwd`), and of one known alike in both
+/// readings (`ТЧ3` and `NX3`: general text writes `ТЧ` before a number 9 times and `NX` 5), the head has nothing to say but
+/// how often such tokens are Russian, and the frozen model, which reads the letters themselves, answers as before.
 ///
 /// It is a head of its own because nine questions about such a token are asked for one about a token of one letter: fitted
 /// together at any weight, they taught `м4`, `12р` and `а7` what holds for `rj45` and `ту144`, and more tokens of one letter
@@ -2205,19 +2208,17 @@ pub fn numbered_question(original: &str, alternative: &str, before: &str, tables
         return Ok(false);
     }
     let tokens = tables.alnum().map_err(|_| FeatureError("invalid term frequency table"))?;
-    let (written, latin) = (pystr::casefold(original), pystr::casefold(without_trailing_sign(original, alternative).1));
-    let counted = |token: &str, sections: [&str; 4]| {
-        let pattern = digits_as_one(token);
-        sections.iter().zip([token, &pattern, token, &pattern]).any(|(section, key)| tokens.alphabet(section).count(key) > 0)
-    };
-    Ok(counted(&written, ["cyrillic", ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS])
-        || counted(&latin, ["latin", ALNUM_LATIN_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS])
-        || letters_in_text(&written, &latin, tables)? != (0, 0)
-        || weakest_parts(&written, &latin, tokens) != (0, 0)
-        || {
-            let words = earlier_words(before);
-            words.contains(&written) || words.contains(&latin)
-        })
+    let alternative = without_trailing_sign(original, alternative).1;
+    let (written, latin) = (pystr::casefold(original), pystr::casefold(alternative));
+    let counts = TokenCounts::of(original, alternative, tokens, true);
+    let (russian, english) = (bucket_of(counts.parts.0), bucket_of(counts.parts.1));
+    let (typed_letters, read_letters) = letters_in_text(&written, &latin, tables, true)?;
+    let lean = ratio_of(typed_letters, read_letters);
+    let latin_lean = if counts.parts == (0, 0) { NUMBERED_LATIN_LETTERS_MIN_LEAN } else { 1 };
+    Ok(counts.joined() || russian != english || lean > 0 || -lean >= latin_lean || {
+        let words = earlier_words(before);
+        words.contains(&written) || words.contains(&latin)
+    })
 }
 
 /// A token of one letter and digits, typed in Russian letters after text that is Russian or none
@@ -2370,9 +2371,65 @@ fn weakest_parts(written: &str, latin: &str, tokens: &crate::flat_table::CountTa
     )
 }
 
+/// How often the texts of context-alnum-frequency.json write a token of letters and digits typed in Russian letters, the
+/// first of each pair, and its Latin reading, the second. Russian text writes the token with its last letter, also where the
+/// Latin reading sets that key aside as a sign (`without_trailing_sign`).
+struct TokenCounts {
+    /// The whole token in Russian technical text, and its pattern there.
+    whole: (u64, u64),
+    pattern: (u64, u64),
+    /// The same in general text.
+    whole_there: (u64, u64),
+    pattern_there: (u64, u64),
+    /// The rarest part of a token of two letters or more (`weakest_parts`), nothing for a token of one.
+    parts: (u64, u64),
+}
+
+impl TokenCounts {
+    /// The counts of `original` and of its Latin reading without a sign at its end. A pattern of one digit counts for a token
+    /// of two letters or more (`numbered`) as far as it is written with more numbers than one.
+    fn of(original: &str, alternative: &str, tokens: &crate::flat_table::CountTables, numbered: bool) -> Self {
+        let (written, latin) = (pystr::casefold(original), pystr::casefold(alternative));
+        let (general_written, general_latin) = (general_token(original), general_token(alternative));
+        let count = |section: &str, key: &str| tokens.alphabet(section).count(key);
+        let pattern = |token: &str, counted: u64, whole: &str, patterns: &str| {
+            let (pattern, patterns) = (digits_as_one(token), tokens.alphabet(patterns));
+            if numbered && counted == 0 { beyond_one_number(&pattern, tokens.alphabet(whole), patterns) } else { patterns.count(&pattern) }
+        };
+        let whole = (count("cyrillic", &written), count("latin", &latin));
+        let whole_there = (count(ALNUM_GENERAL_CYRILLIC, &general_written), count(ALNUM_GENERAL_LATIN, &general_latin));
+        TokenCounts {
+            whole,
+            pattern: (pattern(&written, whole.0, "cyrillic", ALNUM_CYRILLIC_PATTERNS), pattern(&latin, whole.1, "latin", ALNUM_LATIN_PATTERNS)),
+            whole_there,
+            pattern_there: (
+                pattern(&general_written, whole_there.0, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS),
+                pattern(&general_latin, whole_there.1, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS),
+            ),
+            parts: if numbered { weakest_parts(&written, &latin, tokens) } else { (0, 0) },
+        }
+    }
+
+    /// Whether a text writes the token itself, or another with its pattern, in either reading.
+    fn joined(&self) -> bool {
+        [self.whole, self.pattern, self.whole_there, self.pattern_there] != [(0, 0); 4]
+    }
+
+    /// Everything any text knows of each reading, summed.
+    fn sides(&self) -> (u64, u64) {
+        let all = [self.whole, self.pattern, self.whole_there, self.pattern_there, self.parts];
+        all.iter().fold((0, 0), |(russian, english), counted| (russian + counted.0, english + counted.1))
+    }
+}
+
 /// How often prose and terms hold the longest run of letters of a token typed in Russian letters, and of its Latin reading.
-fn letters_in_text(written: &str, latin: &str, tables: &TermTables) -> Checked<(u64, u64)> {
+/// Of a token of two letters or more (`numbered`) a run of one letter is not counted: English text writes `x` alone a
+/// hundred times as often as Russian text `ч`, which says nothing of `1ч30м` (it became `1x30v`).
+fn letters_in_text(written: &str, latin: &str, tables: &TermTables, numbered: bool) -> Checked<(u64, u64)> {
     let (cyrillic, english) = (longest_run(written, russian_letter)?, longest_run(latin, english_letter)?);
+    if numbered && count(cyrillic) < 2 {
+        return Ok((0, 0));
+    }
     Ok((
         tables.term("russian").count(cyrillic).max(tables.term("cyrillic").count(cyrillic)),
         tables.term("english").count(english).max(tables.term("latin").count(english)),
@@ -2503,19 +2560,10 @@ fn letters_and_digits_names(item: &ContextEvidence, tables: &TermTables, numbere
     // What Russian text would have to write: the token with its last letter, also where the Latin reading sets that key
     // aside as a sign.
     let written = pystr::casefold(&item.original);
-    let typed = tokens.alphabet("cyrillic").count(&written);
-    let other = tokens.alphabet("latin").count(&latin);
+    let counts = TokenCounts::of(&item.original, alternative, tokens, numbered);
+    let ((typed, other), (typed_pattern, other_pattern)) = (counts.whole, counts.pattern);
     let token = format!("token:{}:{}", bucket_of(typed), bucket_of(other));
     let whole = format!("whole:{}", ratio_of(typed, other));
-    // A pattern of one digit counts for a token of two letters or more as far as it is written with more numbers than one.
-    let pattern_count = |pattern: &str, count: u64, whole: &str, patterns: &str| {
-        let (whole, patterns) = (tokens.alphabet(whole), tokens.alphabet(patterns));
-        if numbered && count == 0 { beyond_one_number(pattern, whole, patterns) } else { patterns.count(pattern) }
-    };
-    let (typed_pattern, other_pattern) = (
-        pattern_count(&alnum_pattern(&written), typed, "cyrillic", ALNUM_CYRILLIC_PATTERNS),
-        pattern_count(&alnum_pattern(&latin), other, "latin", ALNUM_LATIN_PATTERNS),
-    );
     let pattern = format!("pattern:{}:{}", bucket_of(typed_pattern), bucket_of(other_pattern));
     let signed = if original == item.original { "signed:none".to_string() } else { format!("signed:{}:{}", bucket_of(typed), bucket_of(typed_pattern)) };
     let pattern_ratio = format!("pattern_ratio:{}", ratio_of(typed_pattern, other_pattern));
@@ -2528,7 +2576,7 @@ fn letters_and_digits_names(item: &ContextEvidence, tables: &TermTables, numbere
     };
     let earlier = earlier_words(&item.field.before);
     let echo = format!("echo:{}:{}", flag(earlier.contains(&latin)), flag(earlier.contains(&cyrillic) || earlier.contains(&written)));
-    let (russian, english) = letters_in_text(&written, &latin, tables)?;
+    let (russian, english) = letters_in_text(&written, &latin, tables, numbered)?;
     let ratio = format!("ratio:{}", ratio_of(russian, english));
     let seen = format!("seen:{}:{}", flag(russian > 0), flag(english > 0));
     let shape = format!("shape:{}", alnum_shape(original));
@@ -2559,12 +2607,7 @@ fn letters_and_digits_names(item: &ContextEvidence, tables: &TermTables, numbere
     let pattern_with_lead = format!("{pattern}:{lead}");
     // The same counts of general text, the Russian side whole again. What neither text writes in Russian (`4пи` for `4gb`,
     // `фь5` for `am5`) and what general text alone writes (`пс5`, `20кг`) are told apart by them alone.
-    let general = |section: &str, key: &str| tokens.alphabet(section).count(key);
-    let (written_there, read_there) = (general(ALNUM_GENERAL_CYRILLIC, &general_token(&item.original)), general(ALNUM_GENERAL_LATIN, &general_token(alternative)));
-    let (family_there, other_family_there) = (
-        pattern_count(&general_pattern(&item.original), written_there, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS),
-        pattern_count(&general_pattern(alternative), read_there, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS),
-    );
+    let ((written_there, read_there), (family_there, other_family_there)) = (counts.whole_there, counts.pattern_there);
     let there = format!("there:{}", ratio_of(written_there, read_there));
     let pattern_there = format!("pattern_there:{}", ratio_of(family_there, other_family_there));
     // The family of the letters there, before the digits or after them: volts (`в` of `3в`) are written after many numbers.
@@ -2602,13 +2645,9 @@ fn letters_and_digits_names(item: &ContextEvidence, tables: &TermTables, numbere
     if numbered {
         // The parts of the token, with any number and apart from it as well: general text writes `Ту-144` and `172 см`, a chat
         // `ту144` and `172см`.
-        let (russian, english) = weakest_parts(&written, &latin, tokens);
+        let ((russian, english), (all_russian, all_english)) = (counts.parts, counts.sides());
         let parts_ratio = format!("parts_ratio:{}", ratio_of(russian, english));
-        let sides = format!(
-            "sides:{}:{}",
-            bucket_of(typed + typed_pattern + written_there + family_there + russian),
-            bucket_of(other + other_pattern + read_there + other_family_there + english)
-        );
+        let sides = format!("sides:{}:{}", bucket_of(all_russian), bucket_of(all_english));
         names.extend([&shape, after].map(|name| format!("{parts_ratio}:{name}")));
         names.extend([&shape, &ratio, case, after].map(|name| format!("{sides}:{name}")));
         names.push(format!("{sides}:{shape}:{ratio}"));

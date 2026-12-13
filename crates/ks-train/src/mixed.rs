@@ -710,7 +710,7 @@ impl Typist {
             }
             if job.russian_signs && intended == 0 && session.backend.group() == 1 {
                 let name = token.trim_end_matches(RUSSIAN_SENTENCE_SIGNS).len();
-                let Some(signs) = keys_for(token.split_at(name).1, 1, &self.inverse) else { return false };
+                let signs = keys_for(token.split_at(name).1, 1, &self.inverse).expect("the Russian layout types these signs");
                 keys.truncate(keys.len() - signs.len());
                 keys.extend(signs);
             }

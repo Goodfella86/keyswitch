@@ -93,6 +93,9 @@ fn a_sign_of_the_russian_layout_stays_after_a_word_converted_in_a_russian_line()
                 ("посмотри пшерги. Там", "посмотри github. Там"),
                 ("запись в ьз4. Там", "запись в mp4. Там"),
                 ("посмотри пшерги... Там", "посмотри github... Там"),
+                // A sign both layouts type alike among them.
+                ("(посмотри пшерги.) Там", "(посмотри github.) Там"),
+                ("открой вщслук?! да", "открой docker?! да"),
                 // Nothing stands before the word: the line is of no other language either.
                 ("вщслук?", "docker?"),
             ] {
@@ -115,6 +118,36 @@ fn a_sign_goes_with_the_word_in_a_line_of_english_and_in_a_path() {
         ] {
             assert_eq!(typed(&mut bundle, "code", early, text), expected, "early={early}: {text}");
         }
+    }
+    bundle.clean();
+}
+
+#[test]
+fn a_russian_word_begun_in_the_english_layout_keeps_its_sign() {
+    // The early switch goes the other way: the sign is typed in the Russian layout as it is.
+    let mut bundle = Bundle::load(None);
+    for text in ["привет. Как дела", "привет? Да", "привет: да"] {
+        let mut session = bundle.session("firefox", 0, Vec::new());
+        type_keys(&mut session, text);
+        session.idle(1.0);
+        assert_eq!(shown(&session), text);
+        bundle.give_back(session);
+    }
+    bundle.clean();
+}
+
+#[test]
+fn enter_that_corrects_nothing_leaves_the_slash() {
+    // The full stop is typed at Enter as a correction is: not with the corrections off, nor with those at Enter off.
+    let mut bundle = Bundle::load(None);
+    for setting in ["enabled", "detection.correct_on_enter"] {
+        let mut session = bundle.session("org.telegram.desktop", 1, Vec::new());
+        type_keys(&mut session, "смотри пшерги.");
+        session.idle(0.5);
+        session.core.settings.set(setting, false.into(), false).expect("in memory");
+        enter(&mut session);
+        assert_eq!(shown(&session).trim_end_matches(['\r', '\n']), "смотри github/", "{setting}");
+        bundle.give_back(session);
     }
     bundle.clean();
 }

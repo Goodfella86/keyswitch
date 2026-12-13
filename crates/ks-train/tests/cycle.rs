@@ -1401,8 +1401,12 @@ fn a_pair_is_taken_over_to_sources_that_type_the_same_and_to_no_others() {
     // Answers of another program than the receipt's.
     let program = released.join("program.json");
     let pins = std::fs::read_to_string(&program).expect("the pins");
-    std::fs::write(&program, "{}").expect("the pins");
-    refused(&reseal(&prefix_recipe), "not given by the program the receipt names");
+    let another = pins.replacen(": \"", ": \"0", 1);
+    assert_ne!(another, pins);
+    for other in ["{}", &another] {
+        std::fs::write(&program, other).expect("the pins");
+        refused(&reseal(&prefix_recipe), "not given by the program the receipt names");
+    }
     std::fs::write(&program, pins).expect("the pins");
     assert!(!tree.join(ks_train::reseal::RECORD).exists());
     // The same answers and the same models: the record goes beside the receipt, which stays as it was.

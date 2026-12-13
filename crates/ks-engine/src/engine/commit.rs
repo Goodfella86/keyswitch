@@ -631,7 +631,7 @@ impl EngineCore {
             self.learning_prompt_after = None;
             self.pending_trigger_keycode = i64::from(boundary.keycode);
         }
-        if should_analyze && !excluded && self.pending.is_none() && decision.as_ref().is_some_and(|decision| !decision.should_convert) {
+        if should_analyze && !excluded && self.pending.is_none() {
             self.russian_signs_after_switch(&strokes_of(&[&typed[..head], &strokes, &signs]), &trailing, boundary);
         }
         if enabled

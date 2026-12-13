@@ -368,8 +368,8 @@ fn a_message_with_a_name_before_a_sign_is_typed_again_with_the_sign_of_the_russi
     // its keys (`шзм6б` for `ipv6,`, and the question mark is the comma of the Russian one), and the one who writes a Russian
     // sentence presses the sign of the Russian layout. A name with no such sign after it is typed once.
     write_messages("signs.jsonl.gz", &["включи ipv6, потом проверь", "скачай mp3. Потом послушай", "кодировка utf8? Или другая", "поставь win11 (домашнюю), потом"]);
-    let asked = |folder: &str, russian_signs_share: f64| -> Vec<(String, String, usize)> {
-        let rows = captured_with(folder, "signs.jsonl.gz", &["forget_en"], Treatment { russian_signs_share, questions: Some("numbered"), ..Treatment::default() });
+    let asked = |folder: &str, mode: &str, russian_signs_share: f64| -> Vec<(String, String, usize)> {
+        let rows = captured_with(folder, "signs.jsonl.gz", &[mode], Treatment { russian_signs_share, questions: Some("numbered"), ..Treatment::default() });
         let first = rows.into_iter().filter(|(item, _)| item.after_origin == ks_context::context_model::AfterOrigin::None).map(|(item, _)| (item.original, item.boundary_text));
         let mut counted = std::collections::BTreeMap::new();
         for row in first {
@@ -378,8 +378,10 @@ fn a_message_with_a_name_before_a_sign_is_typed_again_with_the_sign_of_the_russi
         counted.into_iter().map(|((word, sign), times)| (word, sign, times)).collect()
     };
     let told = |rows: &[(&str, &str)]| rows.iter().map(|(word, sign)| ((*word).to_owned(), (*sign).to_owned(), 1)).collect::<Vec<_>>();
-    assert_eq!(asked("capture-english-signs", 0.0), told(&[("геа8", ","), ("цшт11", " "), ("шзм6б", " "), ("ьз3ю", " ")]));
-    assert_eq!(asked("capture-russian-signs", 1.0), told(&[("геа8", ","), ("геа8", "?"), ("цшт11", " "), ("шзм6", ","), ("шзм6б", " "), ("ьз3", "."), ("ьз3ю", " ")]));
+    assert_eq!(asked("capture-english-signs", "forget_en", 0.0), told(&[("геа8", ","), ("цшт11", " "), ("шзм6б", " "), ("ьз3ю", " ")]));
+    assert_eq!(asked("capture-russian-signs", "forget_en", 1.0), told(&[("геа8", ","), ("геа8", "?"), ("цшт11", " "), ("шзм6", ","), ("шзм6б", " "), ("ьз3", "."), ("ьз3ю", " ")]));
+    // A name typed in the English layout ends in the signs of that layout: the engine is asked nothing about it.
+    assert_eq!(asked("capture-signs-typed-right", "correct", 1.0), told(&[]));
 }
 
 #[test]
@@ -388,8 +390,8 @@ fn a_held_first_question_is_asked_again_beside_the_next_word() {
     // Russian word: held, the engine waits at the token's space and asks about it again once the next word is typed,
     // whatever the bench's model answers at the space.
     use ks_context::context_model::AfterOrigin;
-    let tokens = ["mp3", "ipv6", "utf8"];
-    write_messages("held.jsonl.gz", &["скачай mp3 сегодня вечером", "включи ipv6 на роутере", "кодировка utf8 везде нужна"]);
+    let tokens = ["mp3", "ipv6", "utf8", "p67"];
+    write_messages("held.jsonl.gz", &["скачай mp3 сегодня вечером", "включи ipv6 на роутере", "кодировка utf8 везде нужна", "плата p67 ещё живая"]);
     let asked = |rows: &[(ks_context::context_model::ContextEvidence, usize)], again: bool| {
         rows.iter().filter(|(item, _)| tokens.contains(&item.alternative.as_str()) && (item.after_origin != AfterOrigin::None) == again).count()
     };

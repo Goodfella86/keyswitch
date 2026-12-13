@@ -208,9 +208,9 @@ fn a_name_of_one_capital_letter_and_digits_is_read_apart_from_the_same_keys_type
 #[test]
 fn a_token_of_two_letters_or_more_is_asked_of_a_head_of_its_own() {
     let before = "на этой неделе вышла версия ";
-    // Asked though no text counts it: `ш9ц` for `i9w`, the weight `140кг`, the room `кв17`. The sign after a token is no
-    // letter of it: `с4б` is `c4,`, and `шзм6б` is `ipv6,`.
-    for (typed, latin, letters) in [("ш9ц", "i9w", 2), ("140кг", "140ru", 2), ("кв17", "rd17", 2), ("9л9л", "9k9k", 2), ("шзм6б", "ipv6,", 3), ("м4", "v4", 1), ("с4б", "c4,", 1)] {
+    // Asked though no text counts it: `ш9ц` for `i9w`, the weight `140кг`, the room `кв17`, hours and minutes. The sign after
+    // a token is no letter of it: `с4б` is `c4,`, and `шзм6б` is `ipv6,`.
+    for (typed, latin, letters) in [("ш9ц", "i9w", 2), ("140кг", "140ru", 2), ("кв17", "rd17", 2), ("5ч40м", "5x40v", 2), ("шзм6б", "ipv6,", 3), ("м4", "v4", 1), ("с4б", "c4,", 1)] {
         assert_eq!(numbered(typed, latin, before), letters > 1, "{typed}");
         assert_eq!(alnum_question(typed, latin, before, &tables()), Ok(letters == 1), "{typed}");
         // The two heads share no feature, and a question is read by one of them.
@@ -227,6 +227,16 @@ fn a_token_of_two_letters_or_more_is_asked_of_a_head_of_its_own() {
     // Nothing is known of `7йцв`, nor of `7qwd`: no head is asked, until the text before holds either of them.
     assert!(!numbered("7йцв", "7qwd", before) && alnum_question("7йцв", "7qwd", before, &tables()) == Ok(false));
     assert!(numbered("7йцв", "7qwd", "вот номер 7qwd, а потом ") && numbered("7йцв", "7qwd", "вот номер 7йцв, а потом "));
+    // Nor is it of a token known alike in both readings: general text writes `ТЧ` before a number 9 times and `NX` 5.
+    assert!(!numbered("ТЧ3", "NX3", before) && numbered("ТЧ3", "NX3", "депо ТЧ3, а потом ") && !numbered("9л9л", "9k9k", before));
+    // No text writes these letters with a number. The ones commoner in the Russian reading ask, however little (`кл`), the
+    // ones commoner in the Latin one only when they are much so (`pac` eight times, `eu` twice).
+    assert!(numbered("7кл", "7rk", before) && numbered("12дн", "12ly", before));
+    assert!(numbered("2зфс", "2pac", before) && !numbered("уг38", "eu38", before));
+    // A run of one letter says nothing: `x` stands alone far more often than `ч`, and the hours of `1ч30м` are known by
+    // their number.
+    let hours = head("1ч30м", "1x30v", before);
+    assert!(hours.contains("ratio:0") && order(&hours, "parts_ratio:") > 0, "{hours:?}");
 }
 
 /// The two buckets the features name under `kind`: what Russian text knows and what English text does.

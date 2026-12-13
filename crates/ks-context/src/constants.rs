@@ -379,6 +379,12 @@ pub const ALNUM_CAPITAL_NAME_SUFFIX: &str = ":capital";
 // `ту144` and `140кг` meant as typed, `ко45` for `rj45`.
 pub const NUMBERED_FEATURE_PREFIX: &str = "numbered|";
 
+// By how many binary orders the letters of such a token are commoner in the Latin reading than in the Russian one, where no
+// text writes them with a number, for the head to be asked. Letters two or four times commoner say nothing of a token, and
+// the frozen model, which converts most tokens it knows nothing of, answers such ones better (on the sets of cycle v101).
+// For the same reason any lean the other way asks: the seventh form, `7кл`, stays.
+pub const NUMBERED_LATIN_LETTERS_MIN_LEAN: i64 = 3;
+
 // The question about the next word of a waiting word asked with that word's other reading before it (engine
 // decide_after_waiting_word, ContextEvidence.before_origin) has evidence of its own under this prefix: the hypothesis
 // head (context_action_features.hypothesis_question). `тыв` after `tot ` (`еще тыв`, a typo of `ты`) read as the keys of

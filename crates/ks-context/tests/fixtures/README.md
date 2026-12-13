@@ -17,6 +17,6 @@ features and the letters-and-digits question of a token of letters and digits ar
 letter families, units after digits, earlier readings, names of one capital letter read apart and the counts of general
 text to the head (12.12.2026): 32 rows of `predict_synthetic`, with zero other feature, question or prediction changes,
 written back the same way. The `numbered|` features and question of a token of two letters or more and digits are the Rust
-code's that gave such tokens a head of their own (13.12.2026): 36 rows of `predict_synthetic`, whose `alnum|` features went,
-and 71 that name the new question, with zero other changes, written back the same way. Every other row is still the Python's answer. A prediction is compared only while the
-installed pair is the one that answered it.
+code's that gave such tokens a head of their own (13.12.2026): 30 rows of `predict_synthetic`, whose `alnum|` features went,
+and 58 that name the new question, with zero other changes, written back the same way. Every other row is still the
+Python's answer. A prediction is compared only while the installed pair is the one that answered it.
