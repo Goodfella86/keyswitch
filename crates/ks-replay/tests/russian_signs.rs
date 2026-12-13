@@ -1,0 +1,184 @@
+//! The signs after an English word typed in the Russian layout, in a line of Russian text: the word goes into the English
+//! layout and the signs stay those of the Russian one, `?` and not `&`, `.` and not `/`.
+#![cfg(any(not(debug_assertions), coverage))]
+
+use ks_backend::KeyEvent;
+use ks_backend::constants::SHIFT_MASK;
+use ks_replay::harness::{Bundle, PAUSE_KEYCODE, Session, key_for_group};
+
+/// The key that types `russian` in the Russian layout, as it comes in the layout that is on.
+fn key(session: &Session, russian: char) -> KeyEvent {
+    let physical = key_for_group(1, russian).expect("a key of the Russian layout");
+    let group = session.backend.group();
+    let strings = physical.strings();
+    KeyEvent {
+        pressed: true,
+        keycode: physical.keycode,
+        key_name: if russian == ' ' { "space".to_owned() } else { russian.to_string() },
+        character: strings[usize::try_from(group).expect("a layout of the two")].clone(),
+        characters: strings,
+        group,
+        state: if physical.shift { SHIFT_MASK } else { 0 },
+        ..KeyEvent::default()
+    }
+}
+
+fn type_keys(session: &mut Session, text: &str) {
+    for character in text.chars() {
+        let key = key(session, character);
+        session.tap(key);
+    }
+}
+
+fn shown(session: &Session) -> String {
+    session.backend.text().iter().collect()
+}
+
+/// What stands in the field after the keys of `text`, typed at an even pace from an empty field in the Russian layout.
+fn typed(bundle: &mut Bundle, application: &str, early: bool, text: &str) -> String {
+    let mut session = bundle.session(application, 1, Vec::new());
+    session.core.settings.set("detection.early_switch", early.into(), false).expect("in memory");
+    type_keys(&mut session, text);
+    session.idle(1.0);
+    let result = shown(&session);
+    bundle.give_back(session);
+    result
+}
+
+/// Two keys pressed together, the second before the first comes up.
+fn together(session: &mut Session, first: char, second: char) {
+    let (first, second) = (key(session, first), key(session, second));
+    for event in [first.clone(), second.clone()] {
+        session.advance(0.03);
+        session.backend.type_key(&event);
+        session.handle(event);
+    }
+    for event in [first, second] {
+        session.advance(0.03);
+        session.handle(KeyEvent { pressed: false, ..event });
+    }
+}
+
+/// Enter the hook keeps back until the engine has answered it.
+fn enter(session: &mut Session) {
+    let group = session.backend.group();
+    let event = KeyEvent {
+        pressed: true,
+        keycode: 36,
+        key_name: "Return".to_owned(),
+        character: "\r".to_owned(),
+        characters: vec!["\r".to_owned(), "\r".to_owned()],
+        group,
+        deferred: true,
+        ..KeyEvent::default()
+    };
+    session.handle(event.clone());
+    session.handle(KeyEvent { pressed: false, ..event });
+    session.idle(0.3);
+}
+
+#[test]
+fn a_sign_of_the_russian_layout_stays_after_a_word_converted_in_a_russian_line() {
+    let mut bundle = Bundle::load(None);
+    for application in ["org.telegram.desktop", "firefox", "code"] {
+        for early in [true, false] {
+            for (text, expected) in [
+                ("запись в ьз4?", "запись в mp4?"),
+                ("запись в ьз4: да", "запись в mp4: да"),
+                ("открой вщслук? да", "открой docker? да"),
+                ("открой вщслук; потом", "открой docker; потом"),
+                ("открой вщслук?? да", "открой docker?? да"),
+                ("посмотри пшерги: там", "посмотри github: там"),
+                // A full stop is one only before a space: until then the key may be the slash of a path.
+                ("посмотри пшерги. Там", "посмотри github. Там"),
+                ("запись в ьз4. Там", "запись в mp4. Там"),
+                ("посмотри пшерги... Там", "посмотри github... Там"),
+                // Nothing stands before the word: the line is of no other language either.
+                ("вщслук?", "docker?"),
+            ] {
+                assert_eq!(typed(&mut bundle, application, early, text), expected, "{application}, early={early}: {text}");
+            }
+        }
+    }
+    bundle.clean();
+}
+
+#[test]
+fn a_sign_goes_with_the_word_in_a_line_of_english_and_in_a_path() {
+    let mut bundle = Bundle::load(None);
+    for early in [true, false] {
+        for (text, expected) in [
+            // The line is English: the keys are those of the English layout.
+            ("пше куыуе РУФВ:", "git reset HEAD^"),
+            // The slash before a letter, and the one a path ends with.
+            ("файл ыкс.ьфшт", "файл src/main"),
+        ] {
+            assert_eq!(typed(&mut bundle, "code", early, text), expected, "early={early}: {text}");
+        }
+    }
+    bundle.clean();
+}
+
+#[test]
+fn enter_after_the_full_stop_sends_the_full_stop() {
+    let mut bundle = Bundle::load(None);
+    for early in [true, false] {
+        for (text, expected) in [("смотри пшерги.", "смотри github."), ("смотри пшерги?", "смотри github?"), ("смотри пшерги", "смотри github")] {
+            for settled in [true, false] {
+                let mut session = bundle.session("org.telegram.desktop", 1, Vec::new());
+                session.core.settings.set("detection.early_switch", early.into(), false).expect("in memory");
+                type_keys(&mut session, text);
+                if settled {
+                    session.idle(0.5);
+                }
+                enter(&mut session);
+                assert_eq!(shown(&session).trim_end_matches(['\r', '\n']), expected, "early={early}, settled={settled}: {text}");
+                bundle.give_back(session);
+            }
+        }
+    }
+    bundle.clean();
+}
+
+#[test]
+fn a_space_pressed_with_the_sign_makes_it_the_same_sign() {
+    let mut bundle = Bundle::load(None);
+    for early in [true, false] {
+        for (sign, expected) in [('.', "смотри github. "), ('?', "смотри github? "), (';', "смотри github; ")] {
+            let mut session = bundle.session("firefox", 1, Vec::new());
+            session.core.settings.set("detection.early_switch", early.into(), false).expect("in memory");
+            type_keys(&mut session, "смотри пшерги");
+            together(&mut session, sign, ' ');
+            session.idle(1.0);
+            assert_eq!(shown(&session), expected, "early={early}: {sign}");
+            bundle.give_back(session);
+        }
+    }
+    bundle.clean();
+}
+
+#[test]
+fn pause_and_undo_take_back_the_word_with_its_sign() {
+    let mut bundle = Bundle::load(None);
+    for early in [true, false] {
+        for text in ["смотри пшерги. ", "смотри пшерги? ", "смотри пшерги?"] {
+            for undo in [true, false] {
+                let mut session = bundle.session("firefox", 1, Vec::new());
+                session.core.settings.set("detection.early_switch", early.into(), false).expect("in memory");
+                type_keys(&mut session, text);
+                session.idle(1.0);
+                assert_eq!(shown(&session), text.replace("пшерги", "github"));
+                if undo {
+                    session.core.schedule_undo_hotkey(i64::from(PAUSE_KEYCODE));
+                    session.handle(KeyEvent { pressed: false, keycode: PAUSE_KEYCODE, key_name: "Pause".to_owned(), ..KeyEvent::default() });
+                } else {
+                    session.tap_named("Pause");
+                }
+                session.idle(1.0);
+                assert_eq!(shown(&session), text, "early={early}, undo={undo}: the keys as typed");
+                bundle.give_back(session);
+            }
+        }
+    }
+    bundle.clean();
+}

@@ -1,0 +1,226 @@
+//! The signs after an English word typed in the Russian layout, in a line of Russian text.
+//!
+//! The word goes into the English layout, and a sign right after it used to go with it: `запись в ьз4?` became
+//! `запись в mp4&`, `пшерги.` became `github/`. The person writes Russian and presses the key of the sign they see on the
+//! Russian layout: in the collected logs every `&` and `^` made so was erased and typed again by hand, and in 19 thousand
+//! messages of a chat about programming an English word of a Russian sentence is followed by `?` 181 times, by `:` 67 times
+//! and by `;` 5 times, and never by `&`, `^` or `$`.
+//!
+//! So in such a line `?`, `:` and `;` stay as typed. A full stop stays one when a space or Enter follows: until then its key
+//! may be the slash of a path (`ыкс.ьфшт` is `src/main`), so the slash is shown first and typed again as the full stop.
+//! The early switch leaves the person in the English layout before the sign, and there the same keys type `&`, `^`, `$` and
+//! `/`: those are typed again as well. The comma is left to the rule it had: typed with Shift, it is nearly always the
+//! question mark of the English layout.
+
+use super::logging::technical_event;
+use super::*;
+use crate::constants::{PATH_SIGNS, RUSSIAN_FULL_STOP, RUSSIAN_SIGNS_KEPT, RUSSIAN_SIGNS_MIN_WORD_CHARACTERS};
+
+/// The signs after a converted word as the Russian layout types them.
+pub(super) struct SignsAgain {
+    /// The correction of the word as it stands with those signs.
+    pub whole: PlanRef,
+    /// The keys on screen from the first sign of the English layout on: what is typed again.
+    pub keys: Strokes,
+}
+
+/// The key as it types in `group`, whatever layout it was pressed in.
+fn literal(stroke: &Stroke, group: i64) -> Stroke {
+    let group = group.to::<i32>();
+    key_of(KeyEvent { group, character: stroke.character_for(group).to_owned(), ..(**stroke).clone() })
+}
+
+/// A key that types a sign in both layouts.
+fn sign_in_both(stroke: &Stroke, groups: [i64; 2]) -> bool {
+    groups.iter().all(|group| stroke.character_for(group.to::<i32>()).chars().next().is_some_and(|only| !only.is_alphanumeric() && !only.is_whitespace()))
+}
+
+fn russian_letter(character: char) -> bool {
+    matches!(character, 'а'..='я' | 'А'..='Я' | 'ё' | 'Ё')
+}
+
+impl EngineCore {
+    /// Whether `plan` types an English word typed in the Russian layout in a line of Russian text, or in one with no
+    /// letters before it: the context its last word was decided in says so. The words converted together with it stand in
+    /// that context as they were typed, in Cyrillic, and are no Russian text.
+    fn english_word_in_russian_line(&self, plan: &CorrectionPlan) -> bool {
+        let word = plan.replacement.rsplit(' ').next().unwrap_or_default();
+        if self.layout_name(plan.source_group) != "ru"
+            || self.layout_name(plan.target_group) != "us"
+            || pystr::len(word) < RUSSIAN_SIGNS_MIN_WORD_CHARACTERS
+            || !any_alpha(word)
+        {
+            return false;
+        }
+        let before = self.context_result.as_ref().and_then(|result| result.field.as_ref()).map_or("", |field| field.before.as_str());
+        let along = plan.original.strip_suffix(plan.original.rsplit(' ').next().unwrap_or_default()).unwrap_or_default();
+        let line = before.strip_suffix(along).unwrap_or(before).rsplit(['\n', '\r']).next().unwrap_or_default();
+        line.chars().any(russian_letter) || !any_alpha(line)
+    }
+
+    /// `plan`, the conversion of a word, with the sign that ended the word: the sign goes with the word
+    /// (`replay_sign_with_word`), unless it is one of the Russian layout in a line of Russian text.
+    pub(super) fn with_closing_sign(&self, plan: &PlanRef, opened: &[Stroke]) -> PlanRef {
+        let replayed = Self::replay_sign_with_word(plan, opened);
+        if !replayed.sign_replayed || !self.english_word_in_russian_line(plan) {
+            return replayed;
+        }
+        let kept = plan.boundary.as_ref().is_some_and(|boundary| RUSSIAN_SIGNS_KEPT.contains(&boundary.character.as_str()));
+        if kept { plan } else { &replayed }.replaced_with(|plan| plan.russian_signs = true)
+    }
+
+    /// The signs after the word of `previous`, then `after`, as the Russian layout types them; None when they stand so, or
+    /// when a key among them is no sign of both layouts. `ended`: a space or Enter closes them, and a slash among them is a
+    /// full stop, unless the word is an address or a path, which may end with a slash of its own.
+    pub(super) fn signs_again(previous: &PlanRef, after: &[Stroke], ended: bool) -> Option<SignsAgain> {
+        if !previous.russian_signs {
+            return None;
+        }
+        let (russian, english) = (previous.source_group, previous.target_group);
+        let word = previous.strokes.iter().rposition(|stroke| !sign_in_both(stroke, [russian, english])).map_or(0, |last| last + 1);
+        let replayed = previous.strokes.len() - word;
+        let closing = previous.boundary.iter().filter(|boundary| !boundary.deferred);
+        let signs: Strokes =
+            previous.strokes[word..].iter().map(|sign| literal(sign, english)).chain(previous.trailing.iter().chain(closing).chain(after).cloned()).collect();
+        let path = text_for_group(&previous.strokes[..word], english).contains(PATH_SIGNS);
+        let wrong = |sign: &Stroke| {
+            let meant = sign.character_for(russian.to::<i32>());
+            sign.character != meant && (RUSSIAN_SIGNS_KEPT.contains(&meant) || (ended && !path && meant == RUSSIAN_FULL_STOP))
+        };
+        let first = signs.iter().position(wrong)?;
+        let last = signs.len() - 1;
+        let usable = signs.iter().enumerate().all(|(index, sign)| {
+            let space = index == last && sign.character == " ";
+            space || (sign_in_both(sign, [russian, english]) && (index < first || wrong(sign) || sign.character == sign.character_for(russian.to::<i32>())))
+        });
+        if !usable {
+            return None;
+        }
+        let mut closed: Strokes = signs.iter().map(|sign| if wrong(sign) { literal(sign, russian) } else { sign.clone() }).collect();
+        let whole = previous.replaced_with(|plan| {
+            let cut = |text: &str| text.chars().take(pystr::len(text) - replayed).collect::<String>();
+            plan.original = cut(&plan.original);
+            plan.replacement = cut(&plan.replacement);
+            plan.strokes.truncate(word);
+            plan.replaced.truncate(plan.replaced.len().saturating_sub(replayed));
+            plan.sign_replayed = false;
+            plan.boundary = closed.pop();
+            plan.trailing = closed;
+        });
+        Some(SignsAgain { whole, keys: signs[first..].to_vec() })
+    }
+
+    /// The plan that types the signs after the last corrected word again, the word itself left where it stands.
+    fn signs_plan(&self, after: &[Stroke], ended: bool) -> Option<PlanRef> {
+        let previous = self.last_correction.as_ref()?;
+        let SignsAgain { whole, mut keys } = Self::signs_again(previous, after, ended)?;
+        let (russian, english) = (previous.source_group, previous.target_group);
+        let space = keys.pop_if(|key| key.character == " ");
+        technical_event!(
+            self.shared, "russian_signs_scheduled", "signs": keys.len(), "ended": ended, "application": previous.application,
+        );
+        let (typed, meant) = (text_for_group(&keys, english), text_for_group(&keys, russian));
+        Some(Arc::new(CorrectionPlan {
+            mode: "sign",
+            context_field: self.context_field_id(),
+            signs_of: Some(whole),
+            ..CorrectionPlan::new(keys, space, english, english, typed, meant, previous.confidence, &previous.application)
+        }))
+    }
+
+    /// Whether no correction waits for its keys but that of the signs: one more key of them makes it anew.
+    fn signs_may_wait(&self) -> bool {
+        self.strokes.is_empty() && self.pending.as_ref().is_none_or(|pending| pending.signs_of.is_some())
+    }
+
+    /// A sign or a space typed after a word converted in a line of Russian text (`event`, the last of the keys typed since);
+    /// true when it was taken here.
+    pub(super) fn russian_sign_follows(&mut self, event: &Stroke) -> bool {
+        let ended = event.character == " ";
+        if ended
+            && let Some(pending) = self.pending.as_ref().filter(|pending| pending.russian_signs && pending.sign_replayed)
+            && let Some(again) = Self::signs_again(pending, std::slice::from_ref(event), ended)
+        {
+            // The word's own correction still waits for the sign's key to come up: it types the full stop at once.
+            self.pending = Some(again.whole);
+            self.sign_key_taken(event);
+            return true;
+        }
+        let Some(plan) = self.typed_after_correction.as_ref().filter(|_| self.signs_may_wait()).and_then(|after| self.signs_plan(after, ended)) else {
+            return false;
+        };
+        self.pending = Some(plan);
+        self.sign_key_taken(event);
+        true
+    }
+
+    /// The plan made at `event` waits for its key to come up, and the key is no symbol in front of the next word.
+    fn sign_key_taken(&mut self, event: &KeyEvent) {
+        self.learning_prompt_after = None;
+        self.pending_trigger_keycode = i64::from(event.keycode);
+        self.symbol_strokes = Vec::new();
+        self.last_committed_stale = true;
+    }
+
+    /// Enter or Tab (`event`) after the keys `after`, typed since the last correction: the full stop the word ended with is
+    /// typed before the action goes on.
+    pub(super) fn russian_signs_at_action(&mut self, event: &KeyEvent, after: Option<&Strokes>) {
+        if !self.flag("enabled", true) || !self.boundary_enabled(event) {
+            return;
+        }
+        let waiting = self.pending.as_ref().and_then(|pending| Self::signs_again(pending, &[], true));
+        if let Some(again) = waiting {
+            self.pending = Some(again.whole);
+        } else if let Some(plan) = after.filter(|_| self.signs_may_wait()).and_then(|after| self.signs_plan(after, true)) {
+            self.pending = Some(plan);
+        }
+    }
+
+    /// The word of `strokes`, put into the English layout while it was typed (the early switch, a pause), ended at
+    /// `boundary` after the signs `trailing`: the sign after it was pressed for the Russian layout as well.
+    pub(super) fn russian_signs_after_switch(&mut self, strokes: &[Stroke], trailing: &[Stroke], boundary: &Stroke) {
+        let Some(previous) = self.last_correction.clone().filter(|previous| previous.automatic && strokes.starts_with(&previous.strokes)) else {
+            return;
+        };
+        if !self.english_word_in_russian_line(&previous) {
+            return;
+        }
+        // The early switch became a correction of the whole word just now (`finish_early_switch`); a word converted at a
+        // pause was corrected without the keys typed since.
+        let rest = &strokes[previous.strokes.len()..];
+        let ended = previous.replaced_with(|plan| {
+            plan.strokes.extend(rest.iter().cloned());
+            // The keys an undo types back, where the correction typed others (a case fix, a typo correction).
+            for other in [&mut plan.replaced, &mut plan.replaced_strokes] {
+                if !other.is_empty() {
+                    other.extend(rest.iter().cloned());
+                }
+            }
+            plan.original.push_str(&text_for_group(rest, plan.source_group));
+            plan.replacement.push_str(&text_for_group(rest, plan.target_group));
+            plan.trailing = trailing.to_vec();
+            plan.boundary = Some(boundary.clone());
+            plan.russian_signs = true;
+        });
+        self.last_correction = Some(ended);
+        self.typed_after_correction = Some(Vec::new());
+        if let Some(plan) = self.signs_plan(&[], boundary.deferred || boundary.character == " ") {
+            self.pending = Some(plan);
+            self.sign_key_taken(boundary);
+        }
+    }
+
+    /// The signs were typed again: the last correction is that of the word with them, and Pause and undo take back the
+    /// word and leave the signs.
+    pub(super) fn signs_typed_again(&mut self, whole: &PlanRef, text_known: bool) {
+        self.remember_correction(whole);
+        self.last_committed = Some(Self::taken_back(whole));
+        self.last_committed_stale = !text_known;
+        self.shared.update(Update {
+            current_group: Some(whole.target_group),
+            last_action: Some(format!("{} → {}", whole.original, whole.replacement)),
+            last_error: Some(String::new()),
+            ..Update::default()
+        });
+    }
+}

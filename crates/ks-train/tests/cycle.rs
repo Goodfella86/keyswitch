@@ -964,7 +964,23 @@ done
 exit "${KS_STUB_FIELD:-0}"
 "#,
     );
-    write("git", "#!/bin/sh\ncase \"$1\" in\n  diff) [ -z \"$KS_STUB_PENDING\" ] || echo a-changed-file; exit 0 ;;\n  worktree)\n    if [ \"$2\" = add ]; then\n      [ -z \"$KS_STUB_NO_WORKTREE\" ] || exit 1\n      mkdir -p \"$4/resources/models\" \"$4/model/context_v3\" \"$4/model/prefix_v2\"\n    fi\n    exit 0 ;;\nesac\n");
+    // The candidate tree: a worktree the first time (`$5` is its folder), then the same folder taken to the commit.
+    write(
+        "git",
+        r#"#!/bin/sh
+[ -z "$KS_STUB_LOG" ] || echo "git $*" >> "$KS_STUB_LOG"
+case "$1" in
+  diff) [ -z "$KS_STUB_PENDING" ] || echo a-changed-file ;;
+  rev-parse) echo the-commit ;;
+  checkout) [ -z "$KS_STUB_NO_CHECKOUT" ] || exit 1 ;;
+  worktree)
+    [ -z "$KS_STUB_NO_WORKTREE" ] || exit 1
+    mkdir -p "$5/resources/models" "$5/model/context_v3" "$5/model/prefix_v2"
+    : > "$5/.git"
+    ;;
+esac
+"#,
+    );
     let mut path = bin.into_os_string();
     path.push(":");
     path.push(std::env::var_os("PATH").expect("a path"));
@@ -994,6 +1010,7 @@ fn promotion(name: &str, report: &Value) -> Promotion {
     chat_ledger(fitted, &tree, &chat);
     chat_messages(&tree, &folder.join("devchat"), &["привет как дела", "git status показывает"], 1);
     let path = stubs(&folder);
+    std::fs::create_dir_all(folder.join("temporary")).expect("a folder");
     Promotion { tree, report: report_path, ledger, chat, candidate: fitted.model.parent().expect("a folder").to_path_buf(), prefix: fitted.prefix.parent().expect("a folder").to_path_buf(), path, folder }
 }
 
@@ -1022,6 +1039,9 @@ fn promote(run: &Promotion) -> Command {
         .arg(&run.chat)
         .args(["--jobs", "1"])
         .env("PATH", &run.path)
+        // The candidate's tree is kept in the folder for temporary files: the stubs get a folder of their own, never the
+        // tree a real promotion left.
+        .env("TMPDIR", run.folder.join("temporary"))
         // The last release's rows named from the folder the promotion is run in, as a person types them.
         .current_dir(&run.folder);
     command
@@ -1041,7 +1061,7 @@ fn a_candidate_is_installed_after_every_check_and_only_then() {
     let (held, said) = told(promote(&run).arg("--check-only").env("KS_STUB_LOG", &log));
     assert!(held && said.contains("every check holds"), "{said}");
     let runs = std::fs::read_to_string(&log).expect("the runs");
-    let (scratch, tree): (Vec<&str>, Vec<&str>) = runs.lines().partition(|line| line.contains("keyswitch-candidate"));
+    let (scratch, tree): (Vec<&str>, Vec<&str>) = runs.lines().filter(|line| !line.starts_with("git ")).partition(|line| line.contains("keyswitch-candidate"));
     assert!(scratch.len() == 1 && tree.len() == 1, "{runs}");
     assert!(scratch.iter().chain(&tree).all(|line| line.contains("--no-fail-fast") && line.contains("-p ks-replay")), "{runs}");
     assert!(tree.iter().all(|line| line.contains("-p ks-train")) && !scratch.iter().any(|line| line.contains("-p ks-train")), "{runs}");
@@ -1050,6 +1070,15 @@ fn a_candidate_is_installed_after_every_check_and_only_then() {
     let left_out = format!("-- --skip {} --exact", ks_train::promote::INSTALLED_SOURCES_TEST);
     assert!(tree.iter().all(|line| line.ends_with(&left_out)) && !scratch.iter().any(|line| line.contains("--skip")), "{runs}");
     assert!(run.folder.join("calibration-comparison.json").is_file());
+    // The candidate's tree is a worktree made for the first check, and the next one takes the same folder to the commit: what
+    // was built there is kept. One that cannot be taken to it is made anew.
+    let trees = || std::fs::read_to_string(&log).expect("the runs").lines().filter(|line| line.starts_with("git worktree")).count();
+    assert_eq!(trees(), 1);
+    let (held, said) = told(promote(&run).arg("--check-only").env("KS_STUB_LOG", &log));
+    assert!(held && trees() == 1, "{said}");
+    assert!(std::fs::read_to_string(&log).expect("the runs").contains("git checkout --quiet --force --detach the-commit\ngit clean --quiet -ffdx --exclude=/target\n"));
+    let (held, said) = told(promote(&run).arg("--check-only").env("KS_STUB_LOG", &log).env("KS_STUB_NO_CHECKOUT", "1"));
+    assert!(held && trees() == 2, "{said}");
     // The installed pair goes in, with its receipt.
     let (held, said) = told(&mut promote(&run));
     assert!(held && said.contains("installed"), "{said}");
@@ -1069,7 +1098,7 @@ fn a_check_that_fails_keeps_the_test_unread() {
     fails("KS_STUB_SCRATCH_TESTS_FAIL", "1", "with the candidate pair installed");
     fails("KS_STUB_FIELD", "1", "the owner's typing");
     fails("KS_STUB_BUILD", "1", "the owner's typing");
-    let (held, said) = told(promote(&run).arg("--check-only").env("KS_STUB_NO_WORKTREE", "1"));
+    let (held, said) = told(promote(&run).arg("--check-only").env("KS_STUB_NO_WORKTREE", "1").env("KS_STUB_NO_CHECKOUT", "1"));
     assert!(!held && said.contains("no worktree"), "{said}");
     // A file the program is made of added after the seal: no pin of the seal names it, and the seal is refused for it.
     let added = run.tree.join("resources/models/added-after-the-seal.txt");
@@ -1311,4 +1340,78 @@ fn a_sealed_test_that_cannot_be_replayed_keeps_the_record_of_its_failure() {
     assert!(read(&output)["execution_error"].is_string());
     let outcomes = std::fs::read_dir(&ledger).expect("the ledger").flatten().filter(|entry| entry.file_name().to_string_lossy().ends_with(".outcome.json")).count();
     assert_eq!(outcomes, 1);
+}
+
+/// `answers` and `reseal` of a tree, typing the small corpus, a few messages and one recorded word.
+fn typing(command: &str, tree: &Path, folder: &Path) -> Command {
+    let fitted = &*FITTED;
+    let mut asked = trainer();
+    asked.arg(command).arg("--tree").arg(tree).arg("--corpus").arg(&fitted.corpus).arg("--messages").arg(folder.join("messages.jsonl.gz")).arg("--field-root").arg(folder).arg("--ledger").arg(&fitted.ledger).args(["--jobs", "2"]);
+    // The tree the replay of the recorded typing reads its models from; a program of a real tree was built in it.
+    asked.env("KS_REPLAY_TREE", tree).env("TMPDIR", folder);
+    asked
+}
+
+#[test]
+fn a_pair_is_taken_over_to_sources_that_type_the_same_and_to_no_others() {
+    let run = promotion("reseal", &accepted_report(&SEALED));
+    let (held, said) = told(&mut promote(&run));
+    assert!(held, "{said}");
+    let (tree, folder) = (&run.tree, scratch("reseal-typing"));
+    let messages: Vec<String> = ["привет как дела", "смотри git status показывает"].iter().map(|text| json!({"kind": "comment", "mix": "mixed", "qid": 1, "text": text}).to_string()).collect();
+    std::fs::write(folder.join("messages.jsonl.gz"), support::gz(&messages)).expect("the messages");
+    std::fs::create_dir_all(folder.join(".t/field")).expect("a folder");
+    std::fs::write(folder.join(".t/field/manifest.json"), r#"{"batteries": {"pc": "pc.jsonl"}, "verdicts": "verdicts.json"}"#).expect("a manifest");
+    std::fs::write(folder.join("pc.jsonl"), r#"{"app": "notes", "v": "0.76.1", "items": [{"group": 1, "original": "руддщ", "other": "hello", "t": "2026-01-01 10:00:00,000", "intended_group": 0, "shown_group": 0}]}"#).expect("a battery");
+    // What the program of the receipt types, in a folder of its own, made once.
+    let released = folder.join("released");
+    let said = succeeded(&typing("answers", tree, &folder).arg("--output").arg(&released).output().expect("the trainer starts"));
+    assert!(said.contains("messages: 2") || said.contains("field_words: 1"), "{said}");
+    refused(&typing("answers", tree, &folder).arg("--output").arg(&released).output().expect("the trainer starts"), "released");
+    refused(&typing("answers", tree, &folder).arg("--output").arg(folder.join("elsewhere")).env("KS_REPLAY_TREE", &FITTED.tree).output().expect("the trainer starts"), "not in the tree it is asked about");
+    let prefix_recipe = tree.join("model/prefix_v2/recipe.json");
+    let reseal = |recipe: &Path| typing("reseal", tree, &folder).arg("--released").arg(&released).arg("--prefix-recipe").arg(recipe).output().expect("the trainer starts");
+    let verified = || trainer().arg("verify").arg("--tree").arg(tree).output().expect("the trainer starts");
+    refused(&reseal(&prefix_recipe), "nothing to take the pair over to");
+    succeeded(&verified());
+    // A source of the program added after the release: the pair of the receipt does not hold for it, until it is found to
+    // type the same.
+    let sources = tree.join("crates/ks-text/src");
+    let theirs = sources.canonicalize().expect("the sources");
+    let whole = tree.join("crates/ks-text");
+    std::fs::remove_file(&whole).expect("the link goes");
+    std::fs::create_dir_all(&sources).expect("a folder");
+    for entry in std::fs::read_dir(&theirs).expect("the sources").flatten() {
+        std::os::unix::fs::symlink(entry.path(), sources.join(entry.file_name())).expect("a link");
+    }
+    std::fs::write(sources.join("added.rs"), "//! Added.\n").expect("a source");
+    refused(&verified(), "missing required provenance: crates/ks-text/src/added.rs");
+    // A prefix model another recipe makes is not the installed one.
+    let mut other = read(&prefix_recipe);
+    other["epochs"] = json!(1);
+    let other_recipe = folder.join("other-recipe.json");
+    write_recipe(&other_recipe, &other);
+    refused(&reseal(&other_recipe), "is not the installed model");
+    // Answers that differ from the released ones in one line.
+    let field = released.join("field.json");
+    let answers = std::fs::read_to_string(&field).expect("the answers");
+    std::fs::write(&field, answers.replacen("руддщ", "hello", 1)).expect("the answers");
+    refused(&reseal(&prefix_recipe), "types otherwise than the one the sealed test was typed by (field.json: 1 lines)");
+    std::fs::write(&field, answers).expect("the answers");
+    // Answers of another program than the receipt's.
+    let program = released.join("program.json");
+    let pins = std::fs::read_to_string(&program).expect("the pins");
+    std::fs::write(&program, "{}").expect("the pins");
+    refused(&reseal(&prefix_recipe), "not given by the program the receipt names");
+    std::fs::write(&program, pins).expect("the pins");
+    assert!(!tree.join(ks_train::reseal::RECORD).exists());
+    // The same answers and the same models: the record goes beside the receipt, which stays as it was.
+    let receipt = checksum(&tree.join("model/context_v3/release-receipt.json")).expect("a checksum");
+    let said = succeeded(&reseal(&prefix_recipe));
+    assert!(said.contains("1 changed sources") && said.contains("the same answers"), "{said}");
+    assert_eq!(checksum(&tree.join("model/context_v3/release-receipt.json")).expect("a checksum"), receipt);
+    succeeded(&verified());
+    // Held to the changed source from now on.
+    std::fs::write(sources.join("added.rs"), "//! Added, and changed again.\n").expect("a source");
+    refused(&verified(), "context provenance mismatch: crates/ks-text/src/added.rs");
 }

@@ -558,7 +558,7 @@ impl EngineCore {
         }
         if self.typo.is_none() {
             let locales: Vec<&str> = self.models.iter().map(|model| model.locale.as_str()).collect();
-            self.typo = Some(Arc::new(TypoCorrector::packaged(&self.resource_dir, &locales)?));
+            self.typo = Some(TypoCorrector::shared(&self.resource_dir, &locales)?);
         }
         Ok(self.typo.clone())
     }

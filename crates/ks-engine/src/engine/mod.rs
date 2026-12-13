@@ -20,6 +20,7 @@ mod mention;
 mod neighbours;
 mod pause;
 mod retyped;
+mod russian_signs;
 mod selection;
 mod shared;
 mod snippet;

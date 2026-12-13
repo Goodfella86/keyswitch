@@ -344,7 +344,7 @@ pub const DOTTED_FEATURE_PREFIX: &str = "dotted|";
 pub const DOTTED_PART_MAX_LETTERS: usize = 3;
 
 // A token of letters and digits, both readings of it, has evidence of its own under this prefix: the letters-and-digits
-// head (context_action_features.alnum_question). In Russian technical text it is a Latin token typed in the Russian
+// head (context_action_features.alnum_question), for a token of one letter. In Russian technical text it is a Latin token typed in the Russian
 // layout (`м67` for `v67`, `зь2` for `pm2`) or one meant as typed (`v2`, `x86`, `1с`, `3д`).
 pub const ALNUM_FEATURE_PREFIX: &str = "alnum|";
 
@@ -374,6 +374,10 @@ pub const ALNUM_COMMON_LATIN_BUCKET: usize = 2;
 // Every feature of the letters-and-digits head of a name of one capital letter and digits ends so
 // (context_action_features.capital_name): `М4` is read apart from `м4`.
 pub const ALNUM_CAPITAL_NAME_SUFFIX: &str = ":capital";
+
+// A token of two letters or more and digits has a head of its own under this prefix (context_action_features.numbered_question):
+// `ту144` and `140кг` meant as typed, `ко45` for `rj45`.
+pub const NUMBERED_FEATURE_PREFIX: &str = "numbered|";
 
 // The question about the next word of a waiting word asked with that word's other reading before it (engine
 // decide_after_waiting_word, ContextEvidence.before_origin) has evidence of its own under this prefix: the hypothesis
@@ -825,14 +829,14 @@ pub const CONTEXT_FEATURE_NGRAM_ORDERS: &[usize] = &[1, 2, 3];
 // conversion threshold from this floor up to one.
 pub const MAX_CONTEXT_MODEL_FEATURES: usize = 50000;
 
-// An action model (schema 3) holds up to sixteen feature spaces: the word decided at its boundary, the
+// An action model (schema 3) holds many feature spaces: the word decided at its boundary, the
 // kept-neighbour question (KEPT_FEATURE_PREFIX), the capitals head (CAPITALS_FEATURE_PREFIX), the
 // lone-word head (ALONE_FEATURE_PREFIX), the message-start head (START_FEATURE_PREFIX), the
 // single-letter head (LETTER_FEATURE_PREFIX), the abbreviation heads (ABBREVIATION_FEATURE_PREFIX,
 // LATIN_ABBREVIATION_FEATURE_PREFIX), the unknown-token head (UNKNOWN_FEATURE_PREFIX), the joined-token head
 // (JOINED_FEATURE_PREFIX), the term heads (TERM_FEATURE_PREFIX, FIRST_FEATURE_PREFIX), the short-message head
 // (BRIEF_FEATURE_PREFIX), the variable head (VARIABLE_FEATURE_PREFIX), the dotted-abbreviation head
-// (DOTTED_FEATURE_PREFIX), the letters-and-digits head (ALNUM_FEATURE_PREFIX), the hypothesis head
+// (DOTTED_FEATURE_PREFIX), the letters-and-digits heads (ALNUM_FEATURE_PREFIX, NUMBERED_FEATURE_PREFIX), the hypothesis head
 // (HYPOTHESIS_FEATURE_PREFIX), the short-token head (SHORT_FEATURE_PREFIX), the common-reading head
 // (COMMON_FEATURE_PREFIX), the slip head (SLIP_FEATURE_PREFIX), the
 // sign head (SIGN_FEATURE_PREFIX), the resume head (RESUME_FEATURE_PREFIX), the Cyrillic-letter head

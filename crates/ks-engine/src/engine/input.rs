@@ -435,6 +435,7 @@ impl EngineCore {
         }
         if is_action_boundary_key(&event.key_name) {
             // Enter and Tab may send the text or move to another field: no undo reaches across them.
+            let after = self.typed_after_correction.take();
             self.forget_text_after_correction();
             if event.deferred {
                 self.deferred_action = Some(event.clone());
@@ -455,6 +456,7 @@ impl EngineCore {
                         self.commit_word(&event)?;
                     } else {
                         self.settle_context_wait_at_action(&event)?;
+                        self.russian_signs_at_action(&event, after.as_ref());
                     }
                     return Ok(());
                 }
@@ -525,6 +527,9 @@ impl EngineCore {
         }
         self.note_text_key(&event);
         self.note_caret_text(&event);
+        if self.russian_sign_follows(&event) {
+            return Ok(());
+        }
         if !self.strokes.is_empty() && (WORD_JOINERS.contains(&event.character.as_str()) || matches!(event.character.as_str(), "_" | "@" | "/" | "\\" | "=")) {
             self.strokes.push(event.clone());
             self.mark_word_activity();

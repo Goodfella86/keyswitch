@@ -122,8 +122,13 @@ pub const ALNUM_GENERAL_CYRILLIC: &str = "general_cyrillic";
 pub const ALNUM_GENERAL_CYRILLIC_PATTERNS: &str = "general_cyrillic_pattern";
 pub const ALNUM_GENERAL_LATIN: &str = "general_latin";
 pub const ALNUM_GENERAL_LATIN_PATTERNS: &str = "general_latin_pattern";
-pub const ALNUM_ALPHABETS: [&str; 8] = [
-    "cyrillic", ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN,
+/// The sections that count the names and the units general text writes apart from their number (`Ту-144`, `кв. 17`, `172 см`,
+/// `GTX 1050`): the letters with one `ALNUM_PATTERN_DIGIT` after a name (`ту#`) or before a unit (`#см`). A chat writes them
+/// joined, where the other sections hardly count them.
+pub const ALNUM_APART_CYRILLIC: &str = "apart_cyrillic";
+pub const ALNUM_APART_LATIN: &str = "apart_latin";
+pub const ALNUM_ALPHABETS: [&str; 10] = [
+    ALNUM_APART_CYRILLIC, ALNUM_APART_LATIN, "cyrillic", ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN,
     ALNUM_GENERAL_LATIN_PATTERNS, "latin", ALNUM_LATIN_PATTERNS,
 ];
 /// The section of the short-token table that counts the words of two or three letters, Cyrillic or Latin, right after a

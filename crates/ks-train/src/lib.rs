@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 #![expect(clippy::disallowed_types, clippy::disallowed_macros, clippy::disallowed_methods, reason = "temporary: this crate still handles its JSON as untyped trees; steps 4 and 5 of the strict-json plan type them and remove this")]
 
+pub mod apart;
 pub mod artifact;
 pub mod base_corpus;
 pub mod boundary;
@@ -45,6 +46,7 @@ pub mod promote;
 pub mod receipt;
 pub mod replay;
 pub mod replay_cache;
+pub mod reseal;
 pub mod retired;
 pub mod selection;
 pub mod sequence_report;

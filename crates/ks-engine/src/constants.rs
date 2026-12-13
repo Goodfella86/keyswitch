@@ -142,6 +142,16 @@ pub const ERASE_UNSEEN_SECONDS: f64 = 0.6;
 /// leaves as typed when they stand alone. Brackets and quotes are paired by editors, and `--` or `...` turned into a dash
 /// or an ellipsis, so text holding them is not known by its keys.
 pub const UNDO_REACH_SIGNS: &str = ".,!?:;-";
+/// The signs of the Russian layout that stay as typed after an English word typed in it, in a line of Russian text
+/// (`russian_signs`): their keys type `&`, `^` and `$` in the English layout, which no English word of such a line ends with.
+pub const RUSSIAN_SIGNS_KEPT: [&str; 3] = ["?", ":", ";"];
+/// The full stop of the Russian layout, the slash of the English one: which of the two was meant shows the key after it.
+pub const RUSSIAN_FULL_STOP: &str = ".";
+/// The least characters of such a word. `K&R` and `Q&A` are typed by the keys of the English layout, and one letter before
+/// the sign does not tell them from a word and its question mark.
+pub const RUSSIAN_SIGNS_MIN_WORD_CHARACTERS: usize = 2;
+/// A word holding one of these is an address or a path: it may end with a slash of its own.
+pub const PATH_SIGNS: [char; 6] = ['/', '\\', ':', '@', '_', '='];
 /// The mode of the plan of a typo correction (`typo_plan`), which Pause, the undo and the count of what follows ask about.
 pub const TYPO_PLAN_MODE: &str = "typo";
 pub const FIELD_READER_RETRY_DELAYS_SECONDS: [f64; 3] = [5.0, 15.0, 60.0];

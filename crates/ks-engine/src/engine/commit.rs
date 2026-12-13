@@ -336,7 +336,7 @@ impl EngineCore {
                 || self.insertion.as_ref().is_some_and(InsertionPoint::inside_word));
             if let Some((plan, found)) = joint {
                 let plan = self.attach_boundary_sign(pending_sign.as_ref(), &plan);
-                self.pending = Some(Self::replay_sign_with_word(&plan, &opened));
+                self.pending = Some(self.with_closing_sign(&plan, &opened));
                 self.learning_prompt_after = None;
                 self.pending_trigger_keycode = i64::from(boundary.keycode);
                 decided = DetectionDecision { should_convert: true, ..found };
@@ -349,7 +349,7 @@ impl EngineCore {
                     plan.head = if !mention.is_empty() && quotation_closed { Vec::new() } else { mention.clone() };
                 });
                 // The whole token's correction holds its signs, typed again in the layout it was begun in.
-                let mut converted = if whole.is_some() { base } else { Self::replay_sign_with_word(&self.with_signs(&base, &signs), &opened) };
+                let mut converted = if whole.is_some() { base } else { self.with_closing_sign(&self.with_signs(&base, &signs), &opened) };
                 if boundary.deferred {
                     // Enter/Tab has not reached the editor. Do not delete it
                     // as a character or include it in the text replacement.
@@ -630,6 +630,9 @@ impl EngineCore {
             ));
             self.learning_prompt_after = None;
             self.pending_trigger_keycode = i64::from(boundary.keycode);
+        }
+        if should_analyze && !excluded && self.pending.is_none() && decision.as_ref().is_some_and(|decision| !decision.should_convert) {
+            self.russian_signs_after_switch(&strokes_of(&[&typed[..head], &strokes, &signs]), &trailing, boundary);
         }
         if enabled
             && trigger_enabled

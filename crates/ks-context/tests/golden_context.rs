@@ -260,6 +260,7 @@ fn questions(e: &ContextEvidence, tables: &TermTables) -> serde_json::Map<String
     put("known_reply", guard(known_reply_question(o, a, b, af, tables)));
     put("dotted", json!(dotted_question(o, a)));
     put("alnum", guard(alnum_question(o, a, b, tables)));
+    put("numbered", guard(numbered_question(o, a, b, tables)));
     put("hypothesis", json!(hypothesis_question(e)));
     put("slip", json!(slip_question(o, b, tables)));
     put("short", guard(short_question(o, b, tables)));

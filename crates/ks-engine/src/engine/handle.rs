@@ -83,7 +83,7 @@ impl KeySwitchEngine {
         let (models, (intent_model, intent_model_status), context_policy, prefix_model, prefix_indexes, typo) = std::thread::scope(|scope| -> EngineResult<_> {
             let typo = scope.spawn(|| {
                 let locales: Vec<&str> = wanted.iter().map(String::as_str).collect();
-                correct_typos.then(|| TypoCorrector::packaged(resources.resource_dir(), &locales).ok().map(Arc::new)).flatten()
+                correct_typos.then(|| TypoCorrector::shared(resources.resource_dir(), &locales).ok()).flatten()
             });
             let intent = scope.spawn(|| resources.intent_model());
             let context = scope.spawn(|| ks_context::ContextModel::try_load(&models_dir));

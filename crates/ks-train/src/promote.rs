@@ -30,6 +30,8 @@ const PROGRAM_CRATES: [&str; 6] = ["ks-text", "ks-lang", "ks-context", "ks-engin
 /// The trainer's tests run in the tree only: they hold the kept records (the release receipt, the engine replays of the
 /// boundary and prefix models) to the installed pair, and a candidate has no receipt before its sealed test is read.
 const TRAINER_CRATE: &str = "ks-train";
+/// The folder of the candidate's tree, in the folder for temporary files: kept, with what was built in it.
+const CANDIDATE_TREE: &str = "keyswitch-candidate";
 /// The one test of the trainer the preflight leaves out: it holds the installed pair to the bytes of the sources the tree
 /// has (`gates`), and a cycle changes them for the pair it installs, so before the install it cannot hold. The installed
 /// pair's evidence is held by the test beside it (`gates::Sources::Replaced`), the new pair's sources by its seal
@@ -76,6 +78,26 @@ fn tests_of(tree: &Path) -> Command {
         command.args(["-p", name]);
     }
     command
+}
+
+/// The tree the candidate pair is put into for the program's tests, with the lock that keeps it for one promotion at a
+/// time: the commit checked out in the folder the last promotion left, where only the files that differ are written, so
+/// that only what they change is built again. A folder that cannot be taken to the commit is made anew.
+fn candidate_tree(root: &Path) -> Result<(PathBuf, std::fs::File), String> {
+    let tree = std::env::temp_dir().join(CANDIDATE_TREE);
+    let lock = std::fs::File::create(tree.with_extension("lock")).and_then(|file| file.lock().map(|()| file)).map_err(|error| format!("{}: {error}", tree.display()))?;
+    let commit = Command::new("git").current_dir(root).args(["rev-parse", "HEAD"]).output().map_err(|error| error.to_string())?;
+    let commit = String::from_utf8_lossy(&commit.stdout).trim().to_owned();
+    let kept = tree.join(".git").exists()
+        && run(Command::new("git").current_dir(&tree).args(["checkout", "--quiet", "--force", "--detach", &commit]), "the candidate tree at the commit")
+        && run(Command::new("git").current_dir(&tree).args(["clean", "--quiet", "-ffdx", "--exclude=/target"]), "nothing in it but the commit and what was built");
+    if !kept {
+        let _ = std::fs::remove_dir_all(&tree);
+        if !run(Command::new("git").current_dir(root).args(["worktree", "add", "--force", "--detach"]).arg(&tree).arg("HEAD"), "a worktree of the commit") {
+            return Err("no worktree of the commit".to_owned());
+        }
+    }
+    Ok((tree, lock))
 }
 
 /// What the check of the calibration reads of a comparison (`compare`): each artifact's net on the calibration frames,
@@ -154,10 +176,7 @@ fn preflight(request: &PromoteRequest<'_>) -> Result<Vec<String>, String> {
         // typing in that tree against the last release. The gate runs in the scratch tree: what it reads is named from
         // anywhere, and the owner's typing stays in the tree it lives in.
         let (field_root, released) = (std::path::absolute(request.field_root).map_err(|error| error.to_string())?, std::path::absolute(request.released_rows).map_err(|error| error.to_string())?);
-        let scratch = std::env::temp_dir().join(format!("keyswitch-candidate-{}", std::process::id()));
-        if !run(Command::new("git").current_dir(root).args(["worktree", "add", "--detach"]).arg(&scratch).arg("HEAD"), "a worktree of the commit") {
-            return Err("no worktree of the commit".to_owned());
-        }
+        let (scratch, _lock) = candidate_tree(root)?;
         for (source, target) in installed_files(request) {
             std::fs::copy(&source, scratch.join(target)).map_err(|error| error.to_string())?;
         }
@@ -172,7 +191,6 @@ fn preflight(request: &PromoteRequest<'_>) -> Result<Vec<String>, String> {
         if !built || !run(&mut field, "the owner's typing against the last release") {
             failures.push("the owner's typing: a word the last release got right comes out wrong, or the field regression gate could not run".to_owned());
         }
-        let _ = Command::new("git").current_dir(root).args(["worktree", "remove", "--force"]).arg(&scratch).status();
     }
     // Every condition under which the developer-chat test is read, checked by the read itself before any byte of either
     // sealed test: the development result, its floors, its runtime and pairs, the pinned messages, enough fresh ones.
@@ -324,9 +342,11 @@ pub fn promote(request: &PromoteRequest<'_>) -> Result<i32, String> {
     for (source, target) in installed_files(request) {
         std::fs::copy(&source, root.join(target)).map_err(|error| error.to_string())?;
     }
-    // The receipt is an immutable record: the one of the replaced pair goes first.
+    // The receipt is an immutable record: the one of the replaced pair goes first, and with it the record of the sources
+    // that pair was taken over to.
     let receipt_path = root.join(RECEIPT);
     let _ = std::fs::remove_file(&receipt_path);
+    let _ = std::fs::remove_file(root.join(crate::reseal::RECORD));
     let (installed_seal, installed_prefix, installed_prefix_seal) = (root.join(INSTALLED_CONTEXT_SEAL), root.join(INSTALLED_PREFIX), root.join(INSTALLED_PREFIX_SEAL));
     let installed = EvaluationRequest { artifact: &released, seal: &installed_seal, prefix: &installed_prefix, prefix_seal: &installed_prefix_seal, ..evaluation };
     let receipt = export_receipt(&installed, request.report, request.devchat_ledger, &receipt_path)?;

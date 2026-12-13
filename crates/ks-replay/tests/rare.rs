@@ -1034,6 +1034,11 @@ fn a_hotkey_and_a_plan_answer_for_themselves() {
         assert_eq!(Hotkey::problem(value, exists), Some(HotkeyProblem::NoKey), "{value}");
     }
     assert_eq!(Hotkey::problem("Ctrl+K+F9", exists), Some(HotkeyProblem::SeveralKeys));
+    // Option and Command are the names on a Mac's keys, Win the one Windows gives its own.
+    for (value, same) in [("Control+Option+K", "Ctrl+Alt+K"), ("Cmd+Opt+K", "Super+Alt+K"), ("Command+Shift+F9", "Meta+Shift+F9"), ("Win+F9", "Super+F9")] {
+        assert_eq!(Hotkey::problem(value, exists), None, "{value}");
+        assert_eq!(Hotkey::new(value), Hotkey::new(same), "{value}");
+    }
     // A key by a name the keyboard has none of comes back as it was typed.
     assert_eq!(Hotkey::problem("Левый Ctrl", exists), Some(HotkeyProblem::UnknownKey("Левый Ctrl".to_owned())));
     assert_eq!(Hotkey::problem("Ctrl+Pausee", exists), Some(HotkeyProblem::UnknownKey("Pausee".to_owned())));

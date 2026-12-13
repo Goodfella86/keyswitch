@@ -5,7 +5,8 @@ mod support;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use flate2::read::MultiGzDecoder;
-use ks_context::context_model::{ALNUM_ALPHABETS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS};
+use ks_context::context_model::{ALNUM_ALPHABETS, ALNUM_APART_CYRILLIC, ALNUM_APART_LATIN, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS};
+use ks_train::apart::Apart;
 use ks_train::messages::{post_messages, unescape};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -219,6 +220,9 @@ fn the_tables_of_words_count_what_the_pools_hold() {
         .map(|number| format!("{number}\tна трассе М4 стоит (ПС5) и 4K телевизор\n"))
         .chain((7..=8).map(|number| format!("{number}\tпродаю пс5 или пс4 недорого\n")))
         .chain((9..=13).map(|number| format!("{number}\tкубов м{number} привезли вчера\n")))
+        // Names and units apart from their number are counted by their letters, and those rarer than five times left out.
+        .chain((14..=19).map(|number| format!("{number}\tмодель Ту-144, кв. {number}, рост 172 см и GTX 1050\n")))
+        .chain((20..=23).map(|number| format!("{number}\tпривезли им {number} кг яблок\n")))
         .collect();
     let general_text = leipzig_folder("alnum-leipzig", ["", ""], [&sentences.concat(), ""]);
     let arguments = |members: &Path| -> Vec<std::ffi::OsString> {
@@ -235,6 +239,8 @@ fn the_tables_of_words_count_what_the_pools_hold() {
         (ALNUM_GENERAL_CYRILLIC_PATTERNS, counted(&[("М#", 6), ("пс#", 10)])),
         (ALNUM_GENERAL_LATIN, counted(&[("4K", 6)])),
         (ALNUM_GENERAL_LATIN_PATTERNS, counted(&[("#K", 6)])),
+        (ALNUM_APART_CYRILLIC, counted(&[("ту#", 6), ("кв#", 6), ("#см", 6)])),
+        (ALNUM_APART_LATIN, counted(&[("gtx#", 6)])),
     ] {
         assert_eq!(alnum[section], held, "{section}");
     }
@@ -635,6 +641,69 @@ struct Selected {
     qid: i64,
     mix: String,
     text: String,
+}
+
+#[test]
+fn a_name_or_a_unit_apart_from_its_number_is_counted_and_joined() {
+    let read = |texts: &[&str]| {
+        let mut apart = Apart::default();
+        for text in texts {
+            apart.add(text);
+        }
+        apart
+    };
+    let keys = |texts: &[&str]| -> Vec<String> { read(texts).table().into_iter().flatten().filter(|(_, count)| *count > 0).map(|(key, _)| key).collect() };
+    for (text, found) in [
+        ("самолёт Ту-144 взлетел", &["ту#"][..]),
+        ("ему исполнилось 20-ти лет", &["#ти"]),
+        ("дом 5, кв. 17", &["кв#"]),
+        ("(рост 172 см)", &["#см"]),
+        ("карта GTX 1050 и 16 GB памяти", &["#gb", "gtx#"]),
+        // A Russian word before a number is no name of it, nor a word or a number of another shape.
+        ("до 5 вечера в мае 2017", &["#вечера"]),
+        ("кто-то купил 007 штук, 12345 штук и 5 ш", &[]),
+        ("купил x-5 и тв 5-", &[]),
+        // The end of a longer number, the second of two, and a sign between the word and the number.
+        ("заплатил 20 000 руб и 5 10 шт", &[]),
+        ("всего 172, см выше, и кв. (17)", &[]),
+        // Joined, it would be longer than a token of the class.
+        ("длина 1234 метров", &[]),
+        ("кв.", &[]),
+        ("«»", &[]),
+    ] {
+        assert_eq!(keys(&[text]), found, "{text}");
+    }
+    // A word by a number in fewer than one of three of its places is no unit, however often it is there; a hyphen needs none.
+    assert_eq!(keys(&["купил 5 на сдачу", "на столе", "на полу", "на крыше"]), [""; 0]);
+    assert_eq!(keys(&["купил Ту-5", "ту самую", "ту же", "ту ещё"]), ["ту#"]);
+    let apart = read(&["самолёт Ту-144 взлетел", "дом 5, (кв. 17)", "рост 172 см", "на 5 см", "в 5 на"]);
+    assert_eq!(apart.joined("самолёт Ту-144 взлетел").as_deref(), Some("самолёт Ту144 взлетел"));
+    assert_eq!(apart.joined("вот (кв. 17), рост 172 см.").as_deref(), Some("вот (кв17), рост 172см."));
+    assert_eq!(apart.joined("самолёт взлетел").as_deref(), None);
+    // A unit of many sentences is taught by a part of them, the same one every time.
+    let many: Vec<String> = (0..600).map(|number| format!("доска {} мм номер {number}", number % 90 + 10)).collect();
+    let apart = read(&many.iter().map(String::as_str).collect::<Vec<_>>());
+    let taken = many.iter().filter(|text| apart.joined(text).is_some()).count();
+    assert!((30..=90).contains(&taken), "{taken}");
+}
+
+#[test]
+fn the_sentences_of_names_and_units_are_selected_with_them_joined() {
+    let sentences = ["1\tВидели самолёт Ту-144 вчера\n2\tУ меня карта GTX 1050 дома\n3\tПросто хороший день сегодня\n4\tКарта GTX 1050 и рост 172 см\n", ""];
+    let leipzig = leipzig_folder("apart-sentences", ["", ""], sentences);
+    let out = SOURCES.folder.join("apart-selected");
+    let select = |class: &str, source: &str, from: &Path| {
+        tool("select", &[source.as_ref(), from.as_os_str(), "--class".as_ref(), class.as_ref(), "--development-share".as_ref(), "0.0".as_ref(), "--out".as_ref(), out.as_os_str(), "--prefix".as_ref(), "leipzig".as_ref()])
+    };
+    for (class, wanted) in [("alnum-apart-russian", &["Видели самолёт Ту144 вчера"][..]), ("alnum-apart-latin", &["У меня карта GTX1050 дома", "Карта GTX1050 и рост 172см"])] {
+        let output = select(class, "--leipzig", &leipzig);
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let rows: Vec<Selected> = gz_lines(&out.join(format!("leipzig-{class}-train.jsonl.gz"))).iter().map(|line| ks_text::json::loads(line).expect("a message")).collect();
+        assert_eq!(rows.iter().map(|row| row.text.as_str()).collect::<Vec<_>>(), wanted, "{class}");
+    }
+    // Only general text is read for them.
+    assert!(!select("alnum-apart-latin", "--messages", &SOURCES.out.join("so-train.jsonl.gz")).status.success());
+    assert!(!select("alnum-apart-latin", "--leipzig", Path::new("/nonexistent")).status.success());
 }
 
 #[test]

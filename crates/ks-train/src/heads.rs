@@ -6,7 +6,7 @@ use crate::curricula::{self, Curriculum};
 use crate::physical::reading;
 use crate::rows::ActionRow;
 use crate::tools::{Options, Tools};
-use ks_context::constants::{CAPITALS_FEATURE_PREFIX, ALONE_FEATURE_PREFIX, START_FEATURE_PREFIX, LETTER_FEATURE_PREFIX, ABBREVIATION_FEATURE_PREFIX, LATIN_ABBREVIATION_FEATURE_PREFIX, UNKNOWN_FEATURE_PREFIX, JOINED_FEATURE_PREFIX, TERM_FEATURE_PREFIX, BRIEF_FEATURE_PREFIX, FIRST_FEATURE_PREFIX, VARIABLE_FEATURE_PREFIX, DOTTED_FEATURE_PREFIX, ALNUM_FEATURE_PREFIX, HYPOTHESIS_FEATURE_PREFIX, SHORT_FEATURE_PREFIX, SLIP_FEATURE_PREFIX, SIGN_FEATURE_PREFIX, RESUME_FEATURE_PREFIX, CYRLETTER_FEATURE_PREFIX, DASH_FEATURE_PREFIX, DIGIT_DOT_FEATURE_PREFIX, QUOTE_FEATURE_PREFIX, KNOWN_REPLY_FEATURE_PREFIX, KEPT_FEATURE_PREFIX, UPPER_FEATURE_PREFIX, COMMON_FEATURE_PREFIX, FEEL_FEATURE_PREFIX};
+use ks_context::constants::{CAPITALS_FEATURE_PREFIX, ALONE_FEATURE_PREFIX, START_FEATURE_PREFIX, LETTER_FEATURE_PREFIX, ABBREVIATION_FEATURE_PREFIX, LATIN_ABBREVIATION_FEATURE_PREFIX, UNKNOWN_FEATURE_PREFIX, JOINED_FEATURE_PREFIX, TERM_FEATURE_PREFIX, BRIEF_FEATURE_PREFIX, FIRST_FEATURE_PREFIX, VARIABLE_FEATURE_PREFIX, DOTTED_FEATURE_PREFIX, ALNUM_FEATURE_PREFIX, NUMBERED_FEATURE_PREFIX, HYPOTHESIS_FEATURE_PREFIX, SHORT_FEATURE_PREFIX, SLIP_FEATURE_PREFIX, SIGN_FEATURE_PREFIX, RESUME_FEATURE_PREFIX, CYRLETTER_FEATURE_PREFIX, DASH_FEATURE_PREFIX, DIGIT_DOT_FEATURE_PREFIX, QUOTE_FEATURE_PREFIX, KNOWN_REPLY_FEATURE_PREFIX, KEPT_FEATURE_PREFIX, UPPER_FEATURE_PREFIX, COMMON_FEATURE_PREFIX, FEEL_FEATURE_PREFIX};
 use ks_context::context_action_features as f;
 use ks_context::context_model::{AfterOrigin, BeforeOrigin, ContextEvidence};
 use ks_text::pystr;
@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 /// The heads a frozen base can carry besides the kept-neighbour question, by the recipe's name.
-pub const HEAD_PREFIXES: [(&str, &str); 27] = [
+pub const HEAD_PREFIXES: [(&str, &str); 28] = [
     ("capitals", CAPITALS_FEATURE_PREFIX),
     ("alone", ALONE_FEATURE_PREFIX),
     ("start", START_FEATURE_PREFIX),
@@ -30,6 +30,7 @@ pub const HEAD_PREFIXES: [(&str, &str); 27] = [
     ("variable", VARIABLE_FEATURE_PREFIX),
     ("dotted", DOTTED_FEATURE_PREFIX),
     ("alnum", ALNUM_FEATURE_PREFIX),
+    ("numbered", NUMBERED_FEATURE_PREFIX),
     ("hypothesis", HYPOTHESIS_FEATURE_PREFIX),
     ("short", SHORT_FEATURE_PREFIX),
     ("slip", SLIP_FEATURE_PREFIX),
@@ -47,7 +48,7 @@ pub const HEAD_PREFIXES: [(&str, &str); 27] = [
 
 /// The heads whose own frames of DEVELOPMENT choose their epoch, by feature prefix: the name their epoch goes by in the
 /// seal and the recipe's key of their curriculum.
-pub const OWN_EPOCH_HEADS: [(&str, &str, &str); 21] = [
+pub const OWN_EPOCH_HEADS: [(&str, &str, &str); 22] = [
     (LETTER_FEATURE_PREFIX, "letter", "letter_curriculum"),
     (JOINED_FEATURE_PREFIX, "joined", "joined_token_curriculum"),
     (TERM_FEATURE_PREFIX, "term", "term_curriculum"),
@@ -56,6 +57,7 @@ pub const OWN_EPOCH_HEADS: [(&str, &str, &str); 21] = [
     (VARIABLE_FEATURE_PREFIX, "variable", "variable_curriculum"),
     (DOTTED_FEATURE_PREFIX, "dotted", "dotted_curriculum"),
     (ALNUM_FEATURE_PREFIX, "alnum", "alnum_curriculum"),
+    (NUMBERED_FEATURE_PREFIX, "numbered", "numbered_curriculum"),
     (HYPOTHESIS_FEATURE_PREFIX, "hypothesis", "hypothesis_curriculum"),
     (SHORT_FEATURE_PREFIX, "short", "short_curriculum"),
     (SLIP_FEATURE_PREFIX, "slip", "slip_curriculum"),
@@ -90,6 +92,7 @@ pub fn own_curriculum(tools: &Tools, label: &str, split: &str, source_rows: &[Co
         "variable" => captured_head_curriculum(tools, split, options, &|item| f::variable_question(&item.original, &item.alternative, &item.field.before, &item.trigger), "variable"),
         "dotted" => captured_head_curriculum(tools, split, options, &|item| f::dotted_question(&item.original, &item.alternative), "dotted"),
         "alnum" => captured_head_curriculum(tools, split, options, &|item| f::alnum_question(&item.original, &item.alternative, &item.field.before, t).expect("a question"), "alnum"),
+        "numbered" => captured_head_curriculum(tools, split, options, &|item| f::numbered_question(&item.original, &item.alternative, &item.field.before, t).expect("a question"), "numbered"),
         "hypothesis" => {
             let held = options.held_out();
             captured_head_curriculum(tools, split, options, &|item| f::hypothesis_question(item) && !held.contains(&pystr::casefold(&item.original)) && !held.contains(&pystr::casefold(&item.alternative)), "hypothesis")
@@ -145,12 +148,13 @@ pub fn head_question(tools: &Tools, original: &str, alternative: &str, before: &
     let letter = has(LETTER_FEATURE_PREFIX) && f::letter_question(original, alternative, before);
     let variable = has(VARIABLE_FEATURE_PREFIX) && f::variable_question(original, alternative, before, trigger);
     let alnum = has(ALNUM_FEATURE_PREFIX) && f::alnum_question(original, alternative, before, t).expect("a question");
+    let numbered = has(NUMBERED_FEATURE_PREFIX) && f::numbered_question(original, alternative, before, t).expect("a question");
     let cyrletter = has(CYRLETTER_FEATURE_PREFIX) && f::cyrletter_question(original, alternative, before, trigger);
     let digit_dot = has(DIGIT_DOT_FEATURE_PREFIX) && f::digit_dot_question(original, alternative, trigger);
     let upper = has(UPPER_FEATURE_PREFIX) && f::upper_question(original, alternative, before, t).expect("the packaged capitals table");
     if origin == AfterOrigin::KeptNextWord {
         let sign = has(SIGN_FEATURE_PREFIX) && f::sign_question(original, alternative, before, after, trigger, origin);
-        return has(KEPT_FEATURE_PREFIX) || letter || variable || alnum || sign || cyrletter || digit_dot || upper;
+        return has(KEPT_FEATURE_PREFIX) || letter || variable || alnum || numbered || sign || cyrletter || digit_dot || upper;
     }
     letter
         || (has(CAPITALS_FEATURE_PREFIX) && f::capitals_question(original, before))
@@ -166,6 +170,7 @@ pub fn head_question(tools: &Tools, original: &str, alternative: &str, before: &
         || variable
         || (has(DOTTED_FEATURE_PREFIX) && f::dotted_question(original, alternative))
         || alnum
+        || numbered
         || (has(SHORT_FEATURE_PREFIX) && before_origin == BeforeOrigin::Field && f::short_question(original, before, t).expect("a question"))
         || (has(COMMON_FEATURE_PREFIX) && before_origin == BeforeOrigin::Field && f::common_question(original, before, trigger, t).expect("a question"))
         || (has(SLIP_FEATURE_PREFIX) && before_origin == BeforeOrigin::Field && f::slip_question(original, before, t))

@@ -2,7 +2,7 @@
 
 use ks_context::context_action_features::{
     abbreviation_question, alnum_question, alone_question, attested_abbreviation, brief_dominant, brief_question, brief_settled, capitals_question, cyrletter_question, dash_question, digit_dot_question,
-    dotted_question, first_question, joined_parts, joined_question, kept_context_reachable, known_reply_question, latin_abbreviation_question, letter_question, letters_and_digits, nearest_count, quote_question,
+    dotted_question, first_question, joined_parts, joined_question, kept_context_reachable, known_reply_question, latin_abbreviation_question, letter_question, letters_and_digits, nearest_count, numbered_question, quote_question,
     common_question, common_shape, feel_question, line_place, resume_question, russian_ending_bucket, russian_start_bucket, short_question, sign_question, sign_token_asked, slip_question, start_question, term_question, unknown_cyrillic, unknown_question, unknown_shape,
     upper_question, upper_shape, variable_question, words_of,
 };
@@ -77,6 +77,7 @@ fn every_question_answers_for_every_token_in_every_place() {
             count(term_question(original, before, &tables));
             count(slip_question(original, before, &tables));
             count(alnum_question(original, alternative, before, &tables).unwrap_or(false));
+            count(numbered_question(original, alternative, before, &tables).unwrap_or(false));
             count(short_question(original, before, &tables).unwrap_or(false));
             for trigger in TRIGGERS {
                 count(common_question(original, before, trigger, &tables).unwrap_or(false));
@@ -224,12 +225,13 @@ fn a_model_answers_no_scores_that_are_no_numbers() {
 
 #[test]
 fn the_shape_of_letters_and_digits_and_of_parts_that_are_no_words() {
-    use ks_context::context_action_features::{alnum_evidence, alnum_shape, joined_evidence};
+    use ks_context::context_action_features::{alnum_evidence, alnum_shape, joined_evidence, numbered_evidence};
     assert_eq!(alnum_shape("a1b2c3d4e5f6g7h8i9"), "many");
     assert_ne!(alnum_shape("a1"), "many");
     let tables = tables();
     for (cyrillic, latin) in [("Ф1и2", "A1b2"), ("ф1и2", "a1b2"), ("Ф1И2", "A1B2")] {
-        assert!(alnum_evidence(&evidence(cyrillic, latin, "x ", "", "space", AfterOrigin::None, false), &tables).is_ok());
+        let asked = evidence(cyrillic, latin, "x ", "", "space", AfterOrigin::None, false);
+        assert!(alnum_evidence(&asked, &tables).is_ok() && numbered_evidence(&asked, &tables).is_ok());
     }
     assert!(!joined_evidence(&evidence("rnj-nj", "кто-то", "x ", "", "space", AfterOrigin::None, false), &tables).is_empty());
 }

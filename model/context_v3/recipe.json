@@ -35,7 +35,7 @@
   },
   "historical_label_profile": "pinned KSLM and reference_hunspell",
   "keep_importance": 4.0,
-  "learning_rate": 0.05,
+  "learning_rate": 0.02,
   "legacy_variant_policy": "Preserve semantic fields and completed-word lookahead. Each original family/category/trigger has unit pre-class mass shared equally across its actions, then equally across variants of that action.",
   "maximum_features": 45000,
   "maximum_source_rows": {
@@ -182,8 +182,8 @@
     "scope": "TRAIN only: the word decided at its own boundary (after_origin none). Russian abbreviations the term table counts in Russian technical text at least minimum_abbreviation_count times and abbreviation_dominance times as often as their Latin keys (`тз`, not `зк`), no lexicon word, typed as intended after the left context of a Russian row, keep; Latin terms counted at least minimum_term_count times whose Cyrillic reading is nothing, typed in the Russian layout in the same place, convert; three frames for every such term and abbreviation (the budgets cover both classes whole: a candidate that framed 800 of the 1752 terms and all 802 abbreviations kept `тз` but missed `тзь` for `npm`), the boundaries of the capital citations. Motivation: the corpus v27 candidate converted `тз` to `np` (p=0.993), `2фа`, `кз` and `ви` in the owner's typing while the token's count pulled the other way without a frame to learn from (tools/train_context_action_model.counted_token_curriculum). Not used while a frozen base is named: its frames moved the shared frequency features, and the `ша` before `hello` stayed `ша` (corpus v27 and v28 candidates)."
   },
   "frozen_base": {
-    "artifact": "model/context_v3/frozen-base-c16dd6e10152-v100.json",
-    "sha256": "254972d26feb6b223312172c8794e7368c840118f34808fb41eb4c2ff8c36210",
+    "artifact": "model/context_v3/frozen-base-06ca5ad8ca8f-v101.json",
+    "sha256": "8e690d292f06a686c1f510ded93f6cad61a90725030ba6f6414d4ff1ba6f8c9a",
     "labels": {
       "artifact": "model/context_v3/frozen-base.json",
       "sha256": "5129029cdda9ffc2c6e67d8212ea8a7ede710764089ebde53c00b0ddc30ff6ae"
@@ -198,11 +198,11 @@
       }
     },
     "heads": {
-      "alnum": {
+      "numbered": {
         "maximum_features": 3000
       }
     },
-    "scope": "The installed pair context-v3-c16dd6e10152 (cycle v99, shipped in 0.81.0), every weight fixed except the letters-and-digits head `alnum|`: carried with `ks-train carry --pair resources/models/context_policy_v1.json --refit alnum` onto model/context_v3/frozen-base-c16dd6e10152-v100.json, every other head (`letter|`, `feel|`, `short|` of cycle v99 among them) kept as it was fitted. The head's class grew in cycle v100 (a token the table counts by its digit pattern, or that the field already holds, but for units and names Russian text writes with other numbers of digits; context_action_features.alnum_question), the head reads the pattern with the family, the Russian side of every count with the sign letter, a name of one capital letter and digits apart from the small one and a question asked again about a converted word (revisit), its table counts news, web and encyclopedia text as well, and its questions were captured anew, sentences of that text with Russian and with Latin tokens among them (alnum_curriculum)."
+    "scope": "The installed pair context-v3-06ca5ad8ca8f (cycle v100, shipped in 0.82.0 and 0.82.1) as it is, every weight fixed, the letters-and-digits head `alnum|` among them, and one head fitted onto it: `numbered|`, asked about a token of two letters or more and digits (`ту144`, `140кг`, `ко45` for `rj45`; context_action_features.numbered_question). Until cycle v101 the letters-and-digits head answered such tokens when its table counted them and the base model the rest. Fitted with the tokens of one letter (`м4`, `12р`), whose questions are a ninth of the class, the two kinds taught each other wrong at every weight, so the tokens of one letter keep the head of v100 and the others have one of their own."
   },
   "letter_curriculum": {
     "term_sentences": 3000,
@@ -978,10 +978,87 @@
       ]
     },
     "sample_weight": 1.0,
-    "scope": "TRAIN, and DEVELOPMENT for the head's epoch: the questions about a token of the letters-and-digits head's class (a token typed in Russian letters and digits after Russian text or none, whose keys are Latin letters and digits, and that context-alnum-frequency.json counts as typed or in its Latin reading, or whose digits-as-# pattern it counts, or that the field already holds in either reading; a unit or a name Russian text writes with other numbers of digits (`90л`, `т34`, the bolt `м10`) is left to the lone-letter refusal: context_action_features.alnum_question) the engine asked, with the installed pair, while messages of ru.stackoverflow and sentences of the Leipzig corpora were typed (model/context_v3/captured/manifest-alnum.json). The messages are chosen by the token (20 000 with a Latin token of letters and digits; every message of the split with Latin words and every Russian one with a Cyrillic token and no Latin one, a last б or ю set aside as the engine sets it aside) and split by question with every question of the developer-chat messages left out (ks-train select). They are typed the four ways a person types them and by a person who forgets both the change to English and the change back (believe_ru); half of them are sent with Return after their last word, and in half of them the first question about a token of the class is answered wait, so the engine asks it again beside the next word: a second question was captured only where the capturing pair had waited, and a candidate that waits elsewhere met none (`трасса М4 сегодня свободна` turned `V4` beside `сегодня`). A fifth of the messages of every source are typed by a person who stops after each such token, so the engine decides it on the pause: no question captured before was asked on one, while a pause decides one word in six of a person's typing, and the head answered there by nothing it was taught. Four more sources type each message's first such token alone and send it with Return, the way a reply of one token is typed (`а4` alone was converted without them), half of them in small letters whatever the message wrote. A second question about a word already converted (revisit) is marked and read by its own features. Those messages are talk about programs, where Russian text of other fields hardly occurs, so the head took a token without a Russian count for a Latin one (`7шт`, `см3`, `МИ6`, the road `М4`). Two things answer it. The table also counts general text, ten Leipzig corpora of news, web and encyclopedia text (its general sections, read by the head's features and not by the question rule: the console `пс5` is written there and `зы5`, the keys of `ps5`, is not). And every sentence of these corpora with such a Cyrillic token and no Latin one (14 016 and 3 574) or with a Latin one (22 011 and 5 487) is typed as the messages are, half of them in small letters, as a chat writes the names news writes in capitals, and a fifth as that token alone; a Cyrillic sentence with a unit (one to three digits and small Russian letters) is typed a second time with the numbers of other such units, since a unit takes any number and the sentences write each with a few (`скинь мне 20р` became `20h`, a number of assembler questions); they teach the tokens of one run of letters and one of digits, but for one small letter before digits, which that text writes for square and cubic metres (`м2`, `м3`: taught by those, the head kept `м4` meant `v4`), and for one small letter after digits where it is meant as Latin (that text writes the unit apart, `3 в`, and the name joined, `3D`: taught by the name in small letters, the head turned `3в` into `3d`). The Cyrillic sentences alone taught it to keep every name general text counts, `зы5` with `пс5`. A name of one capital letter and digits (`М4`, `3А`) is read apart from the same keys typed small (features ending in `:capital`). For TRAIN also the class's questions of the captured Taiga sentences typed right and of Tatoeba chat typed in the other layout. At most token_cap frames of one token whatever their answer (token_cap_whole: a cap per answer made `а4`, kept 172 times and converted 17, sixteen of each), a name read apart counted apart, and a converted frame weighs convert_weight = keep_importance x kept frames / converted frames of TRAIN after the cap, of the tokens not read apart (4 x 13 843 / 18 530), so both answers weigh the same in the fit. Candidate v72, fitted without the cap and the weight on every token of letters and digits in either layout, kept about -5.5 logits towards `keep` on every token typed in Russian letters and lost `2аф` for `2fa`, `шзм6` for `ipv6` and Latin tokens after English text (corpus v72 calibration). Candidate v72b, fitted on every such token, kept model names absent from the table that the frozen model had converted (`В7000` for `D7000`, `К2В2` for `R2D2`; calibration -9): a token the table does not count stays with the frozen model. The fit takes AdaGrad steps of 0.05: at the 0.15 of the earlier cycles this head was past its best after three epochs, and at 0.05 the loss on DEVELOPMENT falls 4 to 5 % further (experiments of cycle v100; a smaller step or more features gave nothing).",
+    "scope": "TRAIN, and DEVELOPMENT for the head's epoch: the questions about a token of the letters-and-digits head's class (a token typed in Russian letters and digits after Russian text or none, whose keys are Latin letters and digits, and that context-alnum-frequency.json counts as typed or in its Latin reading, or whose digits-as-# pattern it counts, or that the field already holds in either reading; a unit or a name Russian text writes with other numbers of digits (`90л`, `т34`, the bolt `м10`) is left to the lone-letter refusal: context_action_features.alnum_question) the engine asked, with the installed pair, while messages of ru.stackoverflow and sentences of the Leipzig corpora were typed (model/context_v3/captured/manifest-alnum.json). The messages are chosen by the token (20 000 with a Latin token of letters and digits; every message of the split with Latin words and every Russian one with a Cyrillic token and no Latin one, a last б or ю set aside as the engine sets it aside) and split by question with every question of the developer-chat messages left out (ks-train select). They are typed the four ways a person types them and by a person who forgets both the change to English and the change back (believe_ru); half of them are sent with Return after their last word, and in half of them the first question about a token of the class is answered wait, so the engine asks it again beside the next word: a second question was captured only where the capturing pair had waited, and a candidate that waits elsewhere met none (`трасса М4 сегодня свободна` turned `V4` beside `сегодня`). A fifth of the messages of every source are typed by a person who stops after each such token, so the engine decides it on the pause: no question captured before was asked on one, while a pause decides one word in six of a person's typing, and the head answered there by nothing it was taught. Four more sources type each message's first such token alone and send it with Return, the way a reply of one token is typed (`а4` alone was converted without them), half of them in small letters whatever the message wrote. A second question about a word already converted (revisit) is marked and read by its own features. Those messages are talk about programs, where Russian text of other fields hardly occurs, so the head took a token without a Russian count for a Latin one (`7шт`, `см3`, `МИ6`, the road `М4`). Two things answer it. The table also counts general text, ten Leipzig corpora of news, web and encyclopedia text (its general sections, read by the head's features and not by the question rule: the console `пс5` is written there and `зы5`, the keys of `ps5`, is not). And every sentence of these corpora with such a Cyrillic token and no Latin one (14 016 and 3 574) or with a Latin one (22 011 and 5 487) is typed as the messages are, half of them in small letters, as a chat writes the names news writes in capitals, and a fifth as that token alone; a Cyrillic sentence with a unit (one to three digits and small Russian letters) is typed a second time with the numbers of other such units, since a unit takes any number and the sentences write each with a few (`скинь мне 20р` became `20h`, a number of assembler questions); they teach the tokens of one run of letters and one of digits, but for one small letter before digits, which that text writes for square and cubic metres (`м2`, `м3`: taught by those, the head kept `м4` meant `v4`), and for one small letter after digits where it is meant as Latin (that text writes the unit apart, `3 в`, and the name joined, `3D`: taught by the name in small letters, the head turned `3в` into `3d`). The Cyrillic sentences alone taught it to keep every name general text counts, `зы5` with `пс5`. A name of one capital letter and digits (`М4`, `3А`) is read apart from the same keys typed small (features ending in `:capital`). For TRAIN also the class's questions of the captured Taiga sentences typed right and of Tatoeba chat typed in the other layout. At most token_cap frames of one token whatever their answer (token_cap_whole: a cap per answer made `а4`, kept 172 times and converted 17, sixteen of each), a name read apart counted apart, and a converted frame weighs convert_weight = keep_importance x kept frames / converted frames of TRAIN after the cap, of the tokens not read apart (4 x 13 843 / 18 530), so both answers weigh the same in the fit. Candidate v72, fitted without the cap and the weight on every token of letters and digits in either layout, kept about -5.5 logits towards `keep` on every token typed in Russian letters and lost `2аф` for `2fa`, `шзм6` for `ipv6` and Latin tokens after English text (corpus v72 calibration). Candidate v72b, fitted on every such token, kept model names absent from the table that the frozen model had converted (`В7000` for `D7000`, `К2В2` for `R2D2`; calibration -9): a token the table does not count stays with the frozen model. The fit takes AdaGrad steps of 0.05: at the 0.15 of the earlier cycles this head was past its best after three epochs, and at 0.05 the loss on DEVELOPMENT falls 4 to 5 % further (experiments of cycle v100; a smaller step or more features gave nothing). Since cycle v101 the question is about a token of one letter alone, and this curriculum fits nothing: the head is fixed in the frozen base, fitted by cycle v100.",
     "token_cap": 32,
     "convert_weight": 2.99,
     "token_cap_whole": true
+  },
+  "numbered_curriculum": {
+    "captured": {
+      "train": [
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-latin-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-russian-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-latin-alone-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-russian-alone-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-russian-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-latin-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-apart-russian-train.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-apart-latin-train.jsonl.xz"
+        ]
+      ],
+      "development": [
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-latin-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-russian-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-latin-alone-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "so-numbered-russian-alone-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-russian-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-latin-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-apart-russian-dev.jsonl.xz"
+        ],
+        [
+          "model/context_v3/captured/manifest-numbered.json",
+          "leipzig-numbered-apart-latin-dev.jsonl.xz"
+        ]
+      ]
+    },
+    "sample_weight": 1.0,
+    "token_cap": 32,
+    "token_cap_whole": true,
+    "convert_weight": 12.0,
+    "scope": "TRAIN, and DEVELOPMENT for the head's epoch: the questions about a token of two letters or more and digits, typed in Russian letters after Russian text or none, whose keys are Latin letters and digits and of which anything is known in either reading (context_action_features.numbered_question), the engine asked while messages of ru.stackoverflow and sentences of the Leipzig corpora were typed (model/context_v3/captured/manifest-numbered.json). The messages are those of the letters-and-digits head's capture (alnum_curriculum), and sentences with a name or a unit general text writes apart from its number (`Ту-144`, `кв. 17`, `172 см`, `GTX 1050`), typed joined to it as a chat writes them, about 60 for each word. At most token_cap frames of one token, whatever their answer. A converted frame weighs convert_weight: both answers weigh the same in the fit at 6.62; 12 converts more of the names no text counts, chosen on the development sets of the cycle among 10, 12, 14 and 20. Half of the messages with a Latin name before a comma, a full stop, a colon, a semicolon or a question mark are typed again with that sign on the keys of the Russian layout: without them such a sign stood after tokens meant as typed alone, and the head left `rx580,` as `кч580,`. The fit takes AdaGrad steps of 0.02, which lost less on DEVELOPMENT than 0.05."
   },
   "hypothesis_curriculum": {
     "captured": {

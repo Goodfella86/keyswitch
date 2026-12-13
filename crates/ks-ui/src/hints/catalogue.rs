@@ -243,8 +243,8 @@ pub fn mac_chord(hotkey: &str) -> String {
         .filter(|piece| !piece.is_empty())
         .map(|piece| match pystr::casefold(piece).as_str() {
             "ctrl" | "control" => "Control".to_owned(),
-            "alt" => "Option".to_owned(),
-            "super" | "meta" => "Command".to_owned(),
+            "alt" | "option" | "opt" => "Option".to_owned(),
+            "super" | "meta" | "command" | "cmd" | "win" => "Command".to_owned(),
             _ => piece.to_owned(),
         })
         .collect();
@@ -886,6 +886,9 @@ mod tests {
         assert_eq!(mac_chord("<ctrl><alt>k"), "<ctrl><alt>k (Control+Option+k)");
         assert_eq!(mac_chord("Super + Shift+X"), "Super + Shift+X (Command+Shift+X)");
         assert_eq!(mac_chord("Meta+Control+A"), "Meta+Control+A (Command+Control+A)");
+        // Written with the Mac's own names, it needs no reading; a short one gets it.
+        assert_eq!(mac_chord("Control+Option+L"), "Control+Option+L");
+        assert_eq!(mac_chord("Cmd+Opt+L"), "Cmd+Opt+L (Command+Option+L)");
         assert_eq!(mac_chord("Shift+Pause"), "Shift+Pause");
         assert_eq!(mac_chord("Pause"), "Pause");
     }

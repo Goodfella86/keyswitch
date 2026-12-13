@@ -210,8 +210,8 @@ fn a_capture_of_the_third_schema_marks_the_questions_asked_again() {
 
 /// How a capture of the bench's messages treats them: the shares of messages typed as their first token alone, of messages
 /// typed in small letters, of messages whose first questions of the letters-and-digits class wait, of messages typed with a
-/// pause after each token of letters and digits, of messages with a unit typed again with another number, and the one class
-/// of questions kept.
+/// pause after each token of letters and digits, of messages with a unit typed again with another number, of messages with a
+/// Latin name before a sign typed again with the signs of the Russian layout, and the one class of questions kept.
 #[derive(Default, serde::Serialize)]
 struct Treatment<'a> {
     alone_share: f64,
@@ -219,6 +219,7 @@ struct Treatment<'a> {
     hold_share: f64,
     pause_share: f64,
     number_share: f64,
+    russian_signs_share: f64,
     questions: Option<&'a str>,
 }
 
@@ -332,11 +333,16 @@ fn a_capture_of_general_text_leaves_out_one_small_letter_before_digits_and_one_m
         rows.into_iter().map(|(item, _)| item.original).collect()
     };
     let (every, general) = (words("capture-alnum", "general.jsonl.gz", "correct", "alnum"), words("capture-general", "general.jsonl.gz", "correct", "alnum-general"));
-    assert!(["М4", "4к", "м3", "мп3"].iter().all(|word| every.contains(*word)), "{every:?}");
-    assert_eq!(general.into_iter().collect::<Vec<_>>(), ["4к", "М4", "мп3"]);
+    assert!(["М4", "4к", "м3"].iter().all(|word| every.contains(*word)) && !every.contains("мп3"), "{every:?}");
+    assert_eq!(general.into_iter().collect::<Vec<_>>(), ["4к", "М4"]);
     let (every, general) = (words("capture-alnum-latin", "general-latin.jsonl.gz", "forget_en", "alnum"), words("capture-general-latin", "general-latin.jsonl.gz", "forget_en", "alnum-general"));
-    assert!(["3В", "3в", "500пи"].iter().all(|word| every.contains(*word)), "{every:?}");
-    assert_eq!(general.into_iter().collect::<Vec<_>>(), ["3В", "500пи"]);
+    assert!(["3В", "3в"].iter().all(|word| every.contains(*word)) && !every.contains("500пи"), "{every:?}");
+    assert_eq!(general.into_iter().collect::<Vec<_>>(), ["3В"]);
+    // A token of two letters or more is a question of the other head, taken by its own classes.
+    let (every, general) = (words("capture-numbered", "general.jsonl.gz", "correct", "numbered"), words("capture-numbered-general", "general.jsonl.gz", "correct", "numbered-general"));
+    assert_eq!((every.into_iter().collect::<Vec<_>>(), general.into_iter().collect::<Vec<_>>()), (vec!["мп3".to_owned()], vec!["мп3".to_owned()]));
+    let general = words("capture-numbered-latin", "general-latin.jsonl.gz", "forget_en", "numbered-general");
+    assert_eq!(general.into_iter().collect::<Vec<_>>(), ["500пи"]);
 }
 
 #[test]
@@ -354,6 +360,26 @@ fn a_person_who_stops_after_a_token_is_asked_about_it_on_the_pause() {
         assert_eq!(stopped(&paused), ["4к", "М4"], "{paused:?}");
         assert!(!typed.is_empty() && stopped(&typed).is_empty(), "{typed:?}");
     }
+}
+
+#[test]
+fn a_message_with_a_name_before_a_sign_is_typed_again_with_the_sign_of_the_russian_layout_for_the_share_asked() {
+    // The change to English forgotten before a name that a sign follows: the person who thinks of the English layout presses
+    // its keys (`шзм6б` for `ipv6,`, and the question mark is the comma of the Russian one), and the one who writes a Russian
+    // sentence presses the sign of the Russian layout. A name with no such sign after it is typed once.
+    write_messages("signs.jsonl.gz", &["включи ipv6, потом проверь", "скачай mp3. Потом послушай", "кодировка utf8? Или другая", "поставь win11 (домашнюю), потом"]);
+    let asked = |folder: &str, russian_signs_share: f64| -> Vec<(String, String, usize)> {
+        let rows = captured_with(folder, "signs.jsonl.gz", &["forget_en"], Treatment { russian_signs_share, questions: Some("numbered"), ..Treatment::default() });
+        let first = rows.into_iter().filter(|(item, _)| item.after_origin == ks_context::context_model::AfterOrigin::None).map(|(item, _)| (item.original, item.boundary_text));
+        let mut counted = std::collections::BTreeMap::new();
+        for row in first {
+            *counted.entry(row).or_insert(0_usize) += 1;
+        }
+        counted.into_iter().map(|((word, sign), times)| (word, sign, times)).collect()
+    };
+    let told = |rows: &[(&str, &str)]| rows.iter().map(|(word, sign)| ((*word).to_owned(), (*sign).to_owned(), 1)).collect::<Vec<_>>();
+    assert_eq!(asked("capture-english-signs", 0.0), told(&[("геа8", ","), ("цшт11", " "), ("шзм6б", " "), ("ьз3ю", " ")]));
+    assert_eq!(asked("capture-russian-signs", 1.0), told(&[("геа8", ","), ("геа8", "?"), ("цшт11", " "), ("шзм6", ","), ("шзм6б", " "), ("ьз3", "."), ("ьз3ю", " ")]));
 }
 
 #[test]
@@ -379,7 +405,7 @@ fn a_held_first_question_is_asked_again_beside_the_next_word() {
 fn a_capture_keeps_the_questions_a_recipe_names_and_verifies_against_its_files() {
     let bench = &*BENCH;
     let folder = scratch("capture");
-    let classes = [None, Some("variable"), Some("dotted"), Some("alnum"), Some("alnum-general"), Some("hypothesis"), Some("short"), Some("slip"), Some("sign"), Some("resume"), Some("cyrletter"), Some("dash"), Some("digitdot"), Some("quote"), Some("upper"), Some("common")];
+    let classes = [None, Some("variable"), Some("dotted"), Some("alnum"), Some("alnum-general"), Some("numbered"), Some("numbered-general"), Some("hypothesis"), Some("short"), Some("slip"), Some("sign"), Some("resume"), Some("cyrletter"), Some("dash"), Some("digitdot"), Some("quote"), Some("upper"), Some("common")];
     let path = manifest(&folder, 2, &classes);
     let results = capture(&bench.resources, &path, &bench.folder, &bench.model, None, false, 2).expect("captured");
     assert_eq!(results.as_object().expect("a table").len(), classes.len());

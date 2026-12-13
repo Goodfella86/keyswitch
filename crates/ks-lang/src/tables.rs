@@ -1255,15 +1255,23 @@ impl Values {
 pub struct WordTable {
     words: CompactWords,
     values: Values,
+    /// The largest value, found once as the table is built: the engine asks for it at a word's boundary.
+    maximum: Option<i64>,
 }
 
 impl Default for WordTable {
     fn default() -> Self {
-        WordTable { words: CompactWords::empty(), values: Values::Compact { slots: Vec::new(), common: 0, apart: Vec::new() } }
+        WordTable::of(CompactWords::empty(), Vec::new())
     }
 }
 
 impl WordTable {
+    /// The table of sorted `words` and the value of each.
+    fn of(words: CompactWords, values: Vec<i64>) -> Self {
+        let maximum = values.iter().copied().max();
+        WordTable { words, values: Values::new(values), maximum }
+    }
+
     /// `dict(pairs)`: a key given twice keeps its last value.
     pub fn from_pairs<S: AsRef<str>, I: IntoIterator<Item = (S, i64)>>(pairs: I) -> Self {
         let mut builder = TableBuilder::new();
@@ -1304,7 +1312,7 @@ impl WordTable {
     /// `max(table.values(), default=None)`.
     #[must_use]
     pub fn max_value(&self) -> Option<i64> {
-        (0..self.len()).map(|index| self.values.get(index)).max()
+        self.maximum
     }
 
     /// Call `visitor(word, value)` for every entry in sorted order without allocating a `String` per entry.
@@ -1391,7 +1399,7 @@ impl WordTable {
                 }
             }
         }
-        WordTable { words: compact, values: Values::new(values) }
+        WordTable::of(compact, values)
     }
 }
 
@@ -1458,7 +1466,7 @@ impl TableBuilder {
         let compact = CompactWords::from_sorted(unique_indices.iter().map(|&index| self.words.get(index.to::<usize>())));
         drop(unique_indices);
         drop(self);
-        WordTable { words: compact, values: Values::new(values) }
+        WordTable::of(compact, values)
     }
 }
 

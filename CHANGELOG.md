@@ -4,6 +4,9 @@ All notable changes to KeySwitch are documented in this file.
 
 ## Unreleased
 
+- A sign typed after an English word of a Russian sentence stays the sign of the Russian layout when the word is converted: `запись в ьз4? проверь` is `запись в mp4? проверь` (it became `mp4&`), `выложил на пшерги.` `выложил на github.` (`github/`), `ставь вщслук: он проще` `ставь docker: он проще` (`docker^`), `нужен вщслук; потом база` `нужен docker; потом база` (`docker$`). A slash that goes on into a path stays a slash (`ыкс.ьфшт` is `src/main`).
+- A hotkey in the settings may name its keys `Option`, `Opt`, `Command`, `Cmd` and `Win`. The README names the hotkeys of a Mac `Control+Option+L`, and the settings took such a name for a second key and refused it.
+
 ## 0.82.0 — 2026-12-13
 
 - A new context model: `context-v3-06ca5ad8ca8f` replaces `context-v3-c16dd6e10152`. Its head for tokens of letters and digits was fitted again; every other weight is the one of 0.81.0, and the prefix and layout-intent models stay `prefix-v5-daeb02b15087` and `intent-v1-8bccdf50b028`.

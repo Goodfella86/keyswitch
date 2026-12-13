@@ -108,26 +108,26 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
-# Parity runs replay tens of thousands of words: the same code, optimised, with its checks left on.
+# Parity runs replay tens of thousands of words: the same code, optimised, with its checks left on. No link-time
+# optimisation: some eighty test programs are linked one by one, over a minute each with it, and run no faster for it.
 [profile.parity]
 inherits = "release"
 opt-level = 3
-lto = "thin"
+lto = "off"
 codegen-units = 16
 panic = "unwind"
 strip = false
 debug-assertions = true
 overflow-checks = true
 
-# What the coverage run measures: the tests and the replays at a speed they finish, with the checks of `parity`. No link-time
-# optimisation: it only costs time here.
+# What the coverage run measures: the tests and the replays at a speed they finish, with the checks of `parity`.
 [profile.coverage]
 inherits = "parity"
 opt-level = 2
-lto = "off"
 
 # A fit reads millions of frames: the same code, as fast as it goes, and every float the same as under `parity`.
 [profile.train]
 inherits = "parity"
+lto = "thin"
 debug-assertions = false
 overflow-checks = false

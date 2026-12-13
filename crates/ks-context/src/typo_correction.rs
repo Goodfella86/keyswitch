@@ -41,8 +41,9 @@ use ks_text::{pystr, ucd};
 use indexmap::IndexMap;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// What both settings windows say of `detection.correct_typos`.
 pub const CORRECT_TYPOS_TITLE: &str = "Исправлять опечатки";
@@ -930,6 +931,9 @@ pub struct TypoCorrector {
     neighbours: Vec<(String, HashMap<char, String>)>,
 }
 
+/// The correctors this process has read, by the folder of their lists and the locales (`TypoCorrector::shared`).
+static SHARED: Mutex<BTreeMap<(PathBuf, Vec<String>), Arc<TypoCorrector>>> = Mutex::new(BTreeMap::new());
+
 impl TypoCorrector {
     pub fn new(lexicons: Vec<(String, TypoLexicon)>, policy: TypoPolicy) -> Result<Self, LoadError> {
         let mut neighbours = Vec::new();
@@ -944,6 +948,20 @@ impl TypoCorrector {
     pub fn packaged(resource_dir: &Path, locales: &[&str]) -> Result<Self, LoadError> {
         let lexicons = locales.iter().filter_map(|locale| packaged_lexicon(resource_dir, locale).map(|lexicon| ((*locale).to_string(), lexicon))).collect();
         Self::new(lexicons, TypoPolicy::default())
+    }
+
+    /// `packaged`, read once per process: every engine over one folder of lists takes the same corrector. Reading the lists
+    /// takes about 0.2 s, and the tools that type public text build an engine for every message: reading them again each
+    /// time was 83 % of a capture's work.
+    pub fn shared(resource_dir: &Path, locales: &[&str]) -> Result<Arc<Self>, LoadError> {
+        let key = (resource_dir.to_path_buf(), locales.iter().map(|&locale| locale.to_owned()).collect());
+        let mut read = SHARED.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(corrector) = read.get(&key) {
+            return Ok(corrector.clone());
+        }
+        let corrector = Arc::new(Self::packaged(resource_dir, locales)?);
+        read.insert(key, corrector.clone());
+        Ok(corrector)
     }
 
     /// The keys beside each key of a locale's layout.

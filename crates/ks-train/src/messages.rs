@@ -3,6 +3,7 @@
 //! files hold (`sources`), the messages of a class for one capture (`select_capture_messages`) and the fresh comments of
 //! the developer-chat test (`build_devchat_messages`).
 use ks_cast::To as _;
+use crate::apart::Apart;
 use crate::corpus::{checksum, read_json};
 use crate::mixed::{jobs_recipe_messages, recipe_lines_above, recipe_previous_line};
 use crate::physical::{hex, hex_digest, pair};
@@ -12,7 +13,7 @@ use flate2::write::GzEncoder;
 use indexmap::IndexMap;
 use ks_context::constants::{ALNUM_HEAD_MAX_CHARACTERS, OPENING_SHORT_MAX_LETTERS, RESUME_LEADING_SIGNS, UPPER_HEAD_MAX_LETTERS, UPPER_HEAD_MIN_LETTERS};
 use ks_context::context_action_features::{alnum_pattern, common_shape, dotted_question, general_pattern, general_token, kept_context_reachable, letter_question, letters_and_digits, sign_token_asked, version_term_token, without_trailing_sign, words_of};
-use ks_context::context_model::{TermTables, ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS, ALNUM_LATIN_PATTERNS};
+use ks_context::context_model::{TermTables, ALNUM_APART_CYRILLIC, ALNUM_APART_LATIN, ALNUM_CYRILLIC_PATTERNS, ALNUM_GENERAL_CYRILLIC, ALNUM_GENERAL_CYRILLIC_PATTERNS, ALNUM_GENERAL_LATIN, ALNUM_GENERAL_LATIN_PATTERNS, ALNUM_LATIN_PATTERNS};
 use ks_engine::constants::{DOUBLE_CAPITALS, DOUBLE_CAPITALS_MIN_LETTERS};
 use ks_lang::short_words::TRUSTED_SINGLE_LETTER_WORDS;
 use ks_lang::Resources;
@@ -600,14 +601,18 @@ pub fn build_alnum(messages: &Path, members: &[PathBuf], leipzig: &Path) -> Resu
             technical.add(&row.text, &pystr::casefold, &alnum_pattern);
         }
     }
+    let mut apart = Apart::default();
     leipzig_messages(leipzig, &mut |line| {
         let row: QuestionText = serde_json::from_str(line).map_err(|error| error.to_string())?;
         general.add(&row.text, &general_token, &general_pattern);
+        apart.add(&row.text);
         Ok(())
     })?;
     let ([latin, cyrillic], [latin_patterns, cyrillic_patterns]) = technical.frequent();
     let ([general_latin, general_cyrillic], [general_latin_patterns, general_cyrillic_patterns]) = general.frequent();
+    let [apart_latin, apart_cyrillic] = apart.table().map(|section| section.into_iter().filter(|(_, count)| *count >= TERM_FREQUENCY_LEAST).collect());
     Ok(BTreeMap::from([
+        (ALNUM_APART_CYRILLIC, apart_cyrillic), (ALNUM_APART_LATIN, apart_latin),
         ("cyrillic", cyrillic), (ALNUM_CYRILLIC_PATTERNS, cyrillic_patterns), ("latin", latin), (ALNUM_LATIN_PATTERNS, latin_patterns),
         (ALNUM_GENERAL_CYRILLIC, general_cyrillic), (ALNUM_GENERAL_CYRILLIC_PATTERNS, general_cyrillic_patterns),
         (ALNUM_GENERAL_LATIN, general_latin), (ALNUM_GENERAL_LATIN_PATTERNS, general_latin_patterns),
@@ -1332,8 +1337,8 @@ fn token_class(name: &str) -> Option<TokenClass> {
         "dotted" => dotted_token,
         "dotted-latin" => latin_dotted_token,
         "dotted-russian" => russian_dotted_token,
-        "alnum-latin" => latin_alnum_token,
-        "alnum-russian" => russian_alnum_token,
+        "alnum-latin" | "alnum-apart-latin" => latin_alnum_token,
+        "alnum-russian" | "alnum-apart-russian" => russian_alnum_token,
         "cyrletter-latin" => cyrletter_latin_token,
         "dash" => dash_token,
         "digitdot" => digit_dot_token,
@@ -1421,7 +1426,20 @@ pub fn select(request: &SelectRequest<'_>) -> Result<Value, String> {
     }
     let other = match request.name {
         "dotted-russian" => token_class("dotted-latin"),
-        "alnum-russian" => token_class("alnum-latin"),
+        "alnum-russian" | "alnum-apart-russian" => token_class("alnum-latin"),
+        _ => None,
+    };
+    let apart = match (request.name, request.leipzig) {
+        ("alnum-apart-latin" | "alnum-apart-russian", Some(leipzig)) => {
+            let mut apart = Apart::default();
+            leipzig_messages(leipzig, &mut |line| {
+                let row: QuestionText = serde_json::from_str(line).map_err(|error| error.to_string())?;
+                apart.add(&row.text);
+                Ok(())
+            })?;
+            Some(apart)
+        }
+        ("alnum-apart-latin" | "alnum-apart-russian", None) => return Err(format!("{} reads the Leipzig corpora", request.name)),
         _ => None,
     };
     let left_out = excluded_questions(request.members)?;
@@ -1431,7 +1449,11 @@ pub fn select(request: &SelectRequest<'_>) -> Result<Value, String> {
     let mut handles: HashMap<&str, GzWriter> = ["train", "dev"].iter().map(|split| Ok((*split, GzWriter::create(&request.out.join(name_of(split)))?))).collect::<Result<_, String>>()?;
     let (mut train, mut dev, mut dropped) = (0, 0, 0);
     let mut take = |line: &str| -> Result<(), String> {
-        let row: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
+        let mut row: Value = serde_json::from_str(line).map_err(|error| error.to_string())?;
+        if let Some(apart) = &apart {
+            let Some(joined) = row["text"].as_str().and_then(|text| apart.joined(text)) else { return Ok(()) };
+            row["text"] = joined.into();
+        }
         let text = row["text"].as_str().ok_or("a text")?;
         if message.is_some_and(|class| !class(text)) || token.is_some_and(|class| !holds(text, class)) || other.is_some_and(|class| holds(text, class)) || common.is_some_and(|(readings, class)| !class(text, readings)) {
             return Ok(());

@@ -451,7 +451,9 @@ pub fn require_provenance<'a>(root: &Path, named: impl IntoIterator<Item = &'a S
 pub fn validate_receipt(receipt: &Value, artifact: &Path, root: &Path, prefix_artifact: &Path, models_dir: &Path) -> Result<(), String> {
     validate_evidence(receipt, artifact, root, prefix_artifact, models_dir)?;
     let recipe = read_json(&root.join(RECIPE))?;
-    let hashes = receipt["provenance"].as_object().ok_or("invalid object: provenance")?;
+    // A pair taken over to changed sources that type the same is held to those (`reseal`).
+    let taken_over = crate::reseal::pinned_sources(root)?.map(|pins| json!(pins));
+    let hashes = taken_over.as_ref().unwrap_or(&receipt["provenance"]).as_object().ok_or("invalid object: provenance")?;
     require_provenance(root, hashes.keys())?;
     for (name, expected) in hashes {
         if name.contains("..") || name.starts_with('/') || name.starts_with('.') {

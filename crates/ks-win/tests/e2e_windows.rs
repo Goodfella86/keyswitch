@@ -528,13 +528,25 @@ mod scenario {
         if !editor.pump_until(LONG, |editor| unsafe { GetForegroundWindow() } != editor.window) {
             return Err("Enter on the offer opened no rule window".to_owned());
         }
+        // SAFETY: takes nothing.
+        let rule = unsafe { GetForegroundWindow() };
         editor.pump(WINDOW_OPENS);
         store.load().map_err(|error| format!("{error:?}"))?;
         if store.count() != 0 {
             return Err("a rule was stored before OK in the rule window".to_owned());
         }
         println!("WINDOWS_RULE_WINDOW_E2E_OK");
-        // Enter in the rule window is OK.
+        // Enter in the rule window is OK. Another window can take the foreground of a runner while this one opens, and Enter
+        // would go there: the rule window is brought back first, as a person does with a click.
+        // SAFETY: takes nothing.
+        let in_front = |_: &Editor| unsafe { GetForegroundWindow() } == rule;
+        if !in_front(editor) {
+            println!("the rule window is behind {}", editor.front());
+            editor.api.activate_window((rule.to::<isize>()).to::<i64>());
+            if !editor.pump_until(STANDARD, in_front) {
+                return Err(format!("the rule window stays behind {}", editor.front()));
+            }
+        }
         editor.virtual_key(VK_RETURN)?;
         let stored = editor.pump_until(STANDARD, |_| {
             let _ = store.load();
@@ -728,13 +740,28 @@ mod scenario {
     /// front long enough for the engine to look: the program still tells the engine the field's layout, so the menu offers
     /// the field's other layout, which is the taskbar's.
     fn tray_switch_past_the_taskbar(editor: &Editor, process: u32) -> Result<(), String> {
-        bring_taskbar_forward(editor)?;
-        let taskbar_group = group_of_layout(editor.api.foreground_layout());
-        if taskbar_group < 0 {
-            return Err("the taskbar's layout is neither English nor Russian".to_owned());
+        // On a slow runner the taskbar takes the layout the windows shared until a moment ago only after it has been in front
+        // for a while: it is asked again beside the field's new layout, until the two differ.
+        let settled = || {
+            bring_taskbar_forward(editor)?;
+            editor.pump(PROGRAM_SETTLES);
+            match group_of_layout(editor.api.foreground_layout()) {
+                group @ (0 | 1) => Ok(group),
+                other => Err(format!("the taskbar's layout is neither English nor Russian: {other}")),
+            }
+        };
+        let mut taskbar_group = settled()?;
+        for _ in 0..START_ATTEMPTS {
+            editor.prepare(1 - taskbar_group)?;
+            let now = settled()?;
+            if now == taskbar_group {
+                editor.activate();
+                return tray_switch(editor, process, taskbar_group, Front::TaskbarAWhile);
+            }
+            println!("the taskbar went over to the layout {now}");
+            taskbar_group = now;
         }
-        editor.prepare(1 - taskbar_group)?;
-        tray_switch(editor, process, taskbar_group, Front::TaskbarAWhile)
+        Err("the taskbar follows the layout of the field, though each window keeps its own".to_owned())
     }
 
     /// The tray switch with one layout shared by every window, as Windows has it by default, and with a layout for each

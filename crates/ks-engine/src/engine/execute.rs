@@ -829,6 +829,10 @@ impl EngineCore {
             });
             return true;
         }
+        if let Some(whole) = &plan.signs_of {
+            self.signs_typed_again(whole, context_reset_reason.is_empty());
+            return true;
+        }
         self.remember_correction(&plan);
         self.last_requested_plan = Some(requested.clone());
         if matches!(&self.convert_outcome, Some(ConvertOutcome::Plan(outcome)) if Arc::ptr_eq(outcome, &requested)) && self.convert_press_at != 0.0 {
@@ -850,17 +854,7 @@ impl EngineCore {
             }
             return true;
         }
-        // Pause right after a correction converts the same word back.
-        self.last_committed = Some(Arc::new(CorrectionPlan {
-            automatic: false,
-            trailing: plan.trailing.clone(),
-            kept_tail: plan.picked_tail,
-            ..CorrectionPlan::new(
-                plan.strokes.clone(), plan.boundary.clone(), plan.target_group, plan.source_group, plan.replacement.clone(),
-                if plan.typed.is_empty() { plan.original.clone() } else { plan.typed.clone() },
-                plan.confidence, &plan.application,
-            )
-        }));
+        self.last_committed = Some(Self::taken_back(&plan));
         // A sign plan typed no key in another layout: Pause has nothing of it to convert back. An undo that typed the text
         // after its word again (undo_across_words) put back a word that other text follows: neither Pause nor undo reach it.
         self.last_committed_stale = !context_reset_reason.is_empty() || plan.mode == "sign" || plan.typed_after != 0;
@@ -913,6 +907,20 @@ impl EngineCore {
             self.shared.show_learning_prompt(prompt);
         }
         true
+    }
+
+    /// What Pause right after the correction `plan` converts: the same word back.
+    pub(super) fn taken_back(plan: &CorrectionPlan) -> PlanRef {
+        Arc::new(CorrectionPlan {
+            automatic: false,
+            trailing: plan.trailing.clone(),
+            kept_tail: plan.picked_tail,
+            ..CorrectionPlan::new(
+                plan.strokes.clone(), plan.boundary.clone(), plan.target_group, plan.source_group, plan.replacement.clone(),
+                if plan.typed.is_empty() { plan.original.clone() } else { plan.typed.clone() },
+                plan.confidence, &plan.application,
+            )
+        })
     }
 
     /// The backend's injection for this plan.

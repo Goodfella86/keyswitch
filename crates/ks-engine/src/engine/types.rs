@@ -161,6 +161,12 @@ pub struct CorrectionPlan {
     pub typed_after: usize,
     // An abbreviation's text (mode `snippet`) that holds the clipboard's text: the backend pastes it (`TextExpansion::paste`).
     pub paste: bool,
+    // An English word typed in the Russian layout, in a line of Russian text, ended by a sign: the signs after it are those
+    // of the Russian layout (russian_signs).
+    pub russian_signs: bool,
+    // The correction of the word whose signs this plan (mode `sign`) types again: once they are typed, the last correction
+    // is that one (signs_typed_again).
+    pub signs_of: Option<PlanRef>,
 }
 
 impl CorrectionPlan {
@@ -193,6 +199,8 @@ impl CorrectionPlan {
             replaced: Vec::new(),
             typed_after: 0,
             paste: false,
+            russian_signs: false,
+            signs_of: None,
         }
     }
 
@@ -472,13 +480,14 @@ const HOTKEY_ALT: u8 = 2;
 const HOTKEY_SHIFT: u8 = 4;
 const HOTKEY_SUPER: u8 = 8;
 
-/// The bit of a modifier as a hotkey of the settings names it, the name casefolded; None for the name of a key.
+/// The bit of a modifier as a hotkey of the settings names it, the name casefolded; None for the name of a key. A Mac's
+/// keyboard has Option and Command on it, and Windows calls its own key Win: those names are read too.
 fn hotkey_modifier(piece: &str) -> Option<u8> {
     match piece {
         "ctrl" | "control" => Some(HOTKEY_CTRL),
-        "alt" => Some(HOTKEY_ALT),
+        "alt" | "option" | "opt" => Some(HOTKEY_ALT),
         "shift" => Some(HOTKEY_SHIFT),
-        "super" | "meta" => Some(HOTKEY_SUPER),
+        "super" | "meta" | "command" | "cmd" | "win" => Some(HOTKEY_SUPER),
         _ => None,
     }
 }
