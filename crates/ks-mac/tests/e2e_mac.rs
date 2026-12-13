@@ -385,11 +385,16 @@ mod scenario {
     /// A window as the window server lists it: the corner is the top left one, in the coordinates of Quartz.
     #[derive(Clone, Copy, Debug)]
     struct Window {
+        owner: i32,
         layer: i32,
         frame: Frame,
     }
 
     fn windows_of(process: i32) -> Vec<Window> {
+        windows_on_screen().into_iter().filter(|window| window.owner == process).collect()
+    }
+
+    fn windows_on_screen() -> Vec<Window> {
         let mut found = Vec::new();
         // SAFETY: the list is released below and its entries read only before that; the numbers and the rectangle are
         // written by the calls.
@@ -402,13 +407,10 @@ mod scenario {
                 let entry = CFArrayGetValueAtIndex(list, index);
                 let (mut owner, mut layer) = (0_i32, 0_i32);
                 CFNumberGetValue(CFDictionaryGetValue(entry, kCGWindowOwnerPID), NUMBER_SINT32, (&raw mut owner).cast());
-                if owner != process {
-                    continue;
-                }
                 CFNumberGetValue(CFDictionaryGetValue(entry, kCGWindowLayer), NUMBER_SINT32, (&raw mut layer).cast());
                 let mut bounds = CGRect::default();
                 if CGRectMakeWithDictionaryRepresentation(CFDictionaryGetValue(entry, kCGWindowBounds), &raw mut bounds) {
-                    found.push(Window { layer, frame: Frame { x: bounds.origin.x, y: bounds.origin.y, width: bounds.width, height: bounds.height } });
+                    found.push(Window { owner, layer, frame: Frame { x: bounds.origin.x, y: bounds.origin.y, width: bounds.width, height: bounds.height } });
                 }
             }
             CFRelease(list);
@@ -421,8 +423,24 @@ mod scenario {
         windows_of(process).into_iter().find(|window| window.layer == FLOATING_LAYER && (window.frame.width - f64::from(HINT_CARD_WIDTH_PIXELS)).abs() < 2.0).map(|window| window.frame)
     }
 
+    /// The window of the program's menu bar item: its own, or, since macOS 26 gives the windows of all items to the Control
+    /// Center, the one around the button the program's accessibility tree names.
     fn status_item_window(process: i32) -> Option<Frame> {
-        windows_of(process).into_iter().find(|window| window.layer == STATUS_ITEM_LAYER).map(|window| window.frame)
+        let mut items: Vec<Window> = windows_on_screen().into_iter().filter(|window| window.layer == STATUS_ITEM_LAYER).collect();
+        if let Some(own) = items.iter().find(|window| window.owner == process) {
+            return Some(own.frame);
+        }
+        // SAFETY: creates a reference kept for the short life of this test.
+        let application = unsafe { AXUIElementCreateApplication(process) }.to::<usize>();
+        let bar = ax_attribute(application, "AXExtrasMenuBar");
+        if bar.is_null() {
+            return None;
+        }
+        let button = ax_elements(bar.to::<usize>(), "AXChildren").into_iter().find_map(ax_frame)?;
+        let center = button.x + button.width / 2.0;
+        println!("the button of the item is {button:?}, the windows of items are {items:?}");
+        items.retain(|window| window.frame.x <= center && center <= window.frame.right());
+        items.into_iter().map(|window| window.frame).min_by(|one, other| one.width.total_cmp(&other.width))
     }
 
     /// Over the caret's character, right above its line or, with no room left there, right under it.
