@@ -4,6 +4,8 @@ All notable changes to KeySwitch are documented in this file.
 
 ## Unreleased
 
+## 0.82.0 — 2026-12-13
+
 - A new context model: `context-v3-06ca5ad8ca8f` replaces `context-v3-c16dd6e10152`. Its head for tokens of letters and digits was fitted again; every other weight is the one of 0.81.0, and the prefix and layout-intent models stay `prefix-v5-daeb02b15087` and `intent-v1-8bccdf50b028`.
 - A number with a Russian unit typed right stays as typed far more often: `возьми 6кг яблок` no longer becomes `возьми 6ru яблок`, `осталось 12шт на складе` `осталось 12in на складе`, `через 2ч буду` `через 2x буду`, `налил 10л воды` `налил 10k воды`, nor, in a browser, `Стоит 12р за штуку` `Стоит 12h за штуку`. The same holds for roads, vitamins and forms of one capital letter and digits: `трасса М3 платная` no longer becomes `трасса V3 платная`, `выезд на М4 закрыт` `выезд на V4 закрыт`, nor `витамин В6 выпил` `витамин D6 выпил`.
 - A Latin name of letters and digits typed in the Russian layout is converted more often: `сыну на новый год купили ps5` (it stayed `зы5`), `проверь p67 ещё раз` (`з67`), `rtx4090 стоит как подержанная машина` (`кеч4090`), `ddr5 подешевела` (`ввк5`), `взял s23 на распродаже` (`ы23`), `обжал rj45 заново` (`ко45`).
