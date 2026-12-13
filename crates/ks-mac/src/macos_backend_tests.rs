@@ -24,6 +24,8 @@ struct Board {
     /// Its plain text (`pasteboard_text`), and whether the main thread fails to answer for it.
     plain: Mutex<String>,
     silent: AtomicBool,
+    /// Its data of other types (`pasteboard_data`).
+    other: Mutex<Vec<(&'static str, Vec<u8>)>>,
 }
 
 impl MacPasteboardAPI for Board {
@@ -55,6 +57,9 @@ impl MacPasteboardAPI for Board {
         let text = self.plain.lock().unwrap().clone();
         let units = text.encode_utf16().count();
         Some((if units > limit_units { String::new() } else { text }, units))
+    }
+    fn pasteboard_data(&self, kind: &str) -> Option<Vec<u8>> {
+        self.other.lock().unwrap().iter().find(|(name, _)| *name == kind).map(|(_, data)| data.clone())
     }
 }
 
@@ -723,8 +728,8 @@ struct FakeSelection {
 }
 
 impl SelectionAccess for FakeSelection {
-    fn read(&self) -> Result<SelectedText, SelectionError> {
-        Ok(SelectedText { text: "ghbdtn".to_owned(), source: "ax".to_owned() })
+    fn read(&self) -> Result<Option<SelectedText>, SelectionError> {
+        Ok(Some(SelectedText { text: "ghbdtn".to_owned(), source: "ax".to_owned() }))
     }
     fn selected_range(&self, _selected: &str) -> Result<Option<(i64, i64)>, SelectionError> {
         Ok(Some((0, 6)))
@@ -818,6 +823,157 @@ fn other_refusals_pass_through_untouched() {
     assert_eq!(backend.replace_selection(&selected(), "x", None), Err(refused(RefusalReason::FocusChanged)));
 }
 
+/// A field that takes the writing of its selection and shows the old one at first: the new one after `late` looks, or never.
+struct LateField {
+    late: Option<usize>,
+    looks: AtomicUsize,
+}
+
+impl SelectionAccess for LateField {
+    fn read(&self) -> Result<Option<SelectedText>, SelectionError> {
+        Ok(Some(selected()))
+    }
+    fn selected_range(&self, _selected: &str) -> Result<Option<(i64, i64)>, SelectionError> {
+        let looked = self.looks.fetch_add(1, Ordering::SeqCst);
+        if self.late.is_some_and(|late| looked >= late) { Err(refused(RefusalReason::FocusChanged)) } else { Ok(Some((0, 6))) }
+    }
+    fn caret_range(&self) -> Option<(i64, i64)> {
+        Some((2, 0))
+    }
+    fn replace(&self, _selected: &str, _replacement: &str) -> Result<SelectionAfter, SelectionError> {
+        Ok(SelectionAfter::Unchanged)
+    }
+}
+
+#[test]
+fn a_field_that_only_says_it_was_written_gets_a_paste() {
+    // Chrome never changes the field; another program is given a moment. Then the caret after the text is selected back.
+    for (late, pasted, reselected) in [(None, true, true), (Some(3), false, true), (Some(0), false, false)] {
+        let api = FakeMac::new();
+        let factory: SelectionAccessFactory = Box::new(move || Box::new(LateField { late, looks: AtomicUsize::new(0) }));
+        let parts = BackendParts { clock: Arc::new(StepClock::default()), selection_access_factory: factory, ..BackendParts::default() };
+        let backend = MacBackend::with_parts(api.clone(), parts);
+        assert_eq!(backend.replace_selection(&selected(), "ab", None), Ok(reselected), "{late:?}");
+        assert_eq!(api.posted().starts_with(&paste_keys()), pasted, "{late:?}");
+        assert_eq!(*api.board.text.lock().unwrap(), if pasted { "ab" } else { "" }, "{late:?}");
+    }
+}
+
+/// A backend over a program whose accessibility tree is off, as Chrome's and VS Code's are: nothing is named as in focus.
+fn untold(api: &Arc<FakeMac>) -> MacBackend {
+    struct NoTree;
+    impl SelectionAccess for NoTree {
+        fn read(&self) -> Result<Option<SelectedText>, SelectionError> {
+            Ok(None)
+        }
+        fn selected_range(&self, _selected: &str) -> Result<Option<(i64, i64)>, SelectionError> {
+            Err(refused(RefusalReason::FocusChanged))
+        }
+        fn caret_range(&self) -> Option<(i64, i64)> {
+            None
+        }
+        fn replace(&self, _selected: &str, _replacement: &str) -> Result<SelectionAfter, SelectionError> {
+            Err(refused(RefusalReason::FocusChanged))
+        }
+    }
+    let factory: SelectionAccessFactory = Box::new(|| Box::new(NoTree));
+    let parts = BackendParts { clock: Arc::new(StepClock::default()), selection_access_factory: factory, ..BackendParts::default() };
+    MacBackend::with_parts(api.clone(), parts)
+}
+
+/// The program's answer to Cmd+C: `text` on the pasteboard, with data of other types beside it.
+fn copies(api: &Arc<FakeMac>, text: &str, other: Vec<(&'static str, Vec<u8>)>) {
+    let (mac, text) = (api.clone(), text.to_owned());
+    *api.after_post.lock().unwrap() = Some(Box::new(move || {
+        *mac.board.plain.lock().unwrap() = text;
+        *mac.board.other.lock().unwrap() = other;
+        *mac.board.changes.lock().unwrap() += 1;
+    }));
+}
+
+#[test]
+fn a_selection_the_program_does_not_tell_is_copied_and_pasted_over() {
+    let api = FakeMac::new();
+    let backend = untold(&api);
+    copies(&api, "ghbdtn", Vec::new());
+    let selected = backend.read_selection("Google Chrome", 10).unwrap();
+    assert_eq!((selected.text.as_str(), selected.source.as_str()), ("ghbdtn", "clipboard"));
+    assert_eq!(api.posted(), command_chord(MAC_VK_ANSI_C));
+    // The user's own pasteboard is back, after the copy and after the paste.
+    assert_eq!(api.board.contents.lock().unwrap().take(), Some(mine()));
+    api.posted.lock().unwrap().clear();
+    assert_eq!(backend.replace_selection(&selected, "при", Some(1)), Ok(true));
+    assert_eq!(*api.board.text.lock().unwrap(), "при");
+    assert_eq!(api.board.contents.lock().unwrap().take(), Some(mine()));
+    // Pasted, then selected back: Shift held over one Left for each character.
+    let posted = api.posted();
+    assert_eq!(posted[..4], paste_keys());
+    assert_eq!(posted.len(), 4 + 2 + 3 * 2);
+    assert_eq!(api.current_input_source(), RUSSIAN);
+}
+
+#[test]
+fn a_copy_that_is_no_selected_text_is_refused_and_the_pasteboard_comes_back() {
+    let marked = |text: &str| vec![(CHROMIUM_CUSTOM_DATA_TYPE, text.encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<u8>>())];
+    let cases = [
+        // VS Code copies the whole line of the caret when nothing is selected, and says so beside it.
+        ("ghbdtn vbh\n", marked("vscode-editor-data{\"version\":1,\"isFromEmptySelection\":true,\"mode\":\"plaintext\"}"), Some(RefusalReason::NoSelection)),
+        ("ghbdtn", marked("vscode-editor-data{\"version\":1,\"isFromEmptySelection\":false,\"mode\":\"plaintext\"}"), None),
+        ("notes.txt", vec![(FILE_URL_TYPE, b"file:///notes.txt".to_vec())], Some(RefusalReason::Unsupported)),
+        // A picture has no text.
+        ("", Vec::new(), Some(RefusalReason::NoSelection)),
+    ];
+    for (text, other, reason) in cases {
+        let api = FakeMac::new();
+        let backend = untold(&api);
+        copies(&api, text, other);
+        let answer = backend.read_selection("Code", 10);
+        assert_eq!(answer.err(), reason.map(refused), "{text:?}");
+        assert_eq!(api.board.contents.lock().unwrap().take(), Some(mine()), "{text:?}");
+    }
+    let api = FakeMac::new();
+    let backend = untold(&api);
+    copies(&api, &"я".repeat(SELECTION_COMMAND_MAX_CHARACTERS * 2 + 3), Vec::new());
+    assert_eq!(backend.read_selection("Code", 10), Err(refused(RefusalReason::TooLong)));
+}
+
+#[test]
+fn a_copy_is_not_asked_for_where_it_could_do_harm_and_says_what_went_wrong() {
+    // Nothing was copied: the pasteboard is untouched, and so it stays.
+    let api = FakeMac::new();
+    assert_eq!(untold(&api).read_selection("Code", 10), Err(refused(RefusalReason::NoSelection)));
+    assert!(api.board.contents.lock().unwrap().is_none());
+    // A terminal's selection is of text already printed.
+    for terminal in ["Terminal", "Терминал", "iTerm2"] {
+        assert_eq!(untold(&api).read_selection(terminal, 10), Err(refused(RefusalReason::Terminal)));
+    }
+    // No pasteboard; one that cannot be put back; a main thread that does not answer; a window that changed.
+    let api = FakeMac::new();
+    api.no_board.store(true, Ordering::SeqCst);
+    assert_eq!(untold(&api).read_selection("Code", 10), Err(refused(RefusalReason::Unsupported)));
+    let api = FakeMac::new();
+    *api.board.snapshot.lock().unwrap() = Some(PasteboardContents { complete: false, ..mine() });
+    assert_eq!(untold(&api).read_selection("Code", 10), Err(refused(RefusalReason::ClipboardUnrestorable)));
+    let api = FakeMac::new();
+    *api.board.changes.lock().unwrap() = -1;
+    assert_eq!(untold(&api).read_selection("Code", 10), Err(refused(RefusalReason::ClipboardBusy)));
+    let api = FakeMac::new();
+    let backend = untold(&api);
+    backend.hold_input();
+    api.window.store(11, Ordering::SeqCst);
+    assert_eq!(backend.read_selection("Code", 10), Err(refused(RefusalReason::FocusChanged)));
+    let _ = backend.release_input();
+    assert!(api.posted().is_empty());
+    // The keys did not go; the pasteboard could not be put back.
+    let api = FakeMac::new();
+    *api.take.lock().unwrap() = Some(0);
+    assert!(matches!(untold(&api).read_selection("Code", 10), Err(SelectionError::Failed(_))));
+    let api = FakeMac::new();
+    copies(&api, "ghbdtn", Vec::new());
+    api.board.no_write.store(true, Ordering::SeqCst);
+    assert_eq!(untold(&api).read_selection("Code", 10), Err(failed("Буфер обмена не удалось вернуть: в нём осталось скопированное выделение").into()));
+}
+
 #[test]
 fn the_real_clock_moves_and_sleeps() {
     let clock = SystemClock::default();
@@ -846,7 +1002,8 @@ fn a_mac_answers_for_itself() {
 fn without_the_system_access_nothing_can_be_read_of_a_selection() {
     use crate::macos_context::{AccessibilityAPI as _, SelectionAccessibilityAPI as _};
     let access = default_selection_access();
-    assert!(access.read().is_err());
+    assert_eq!(access.read(), Ok(None));
+    assert!(access.selected_range("a").is_err());
     assert!(access.replace("a", "b").is_err());
     assert_eq!(access.caret_range(), None);
     let none = NoAccessibility;
