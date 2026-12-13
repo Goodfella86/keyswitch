@@ -455,8 +455,8 @@ jobs:
         run: packaging/build-rust-macos.sh dist
       - name: Run the bundle and read its diagnostics
         run: |
-          # A runner grants no Accessibility permission, so the keyboard is unavailable and the report says so; what is
-          # proven here is that the bundle starts and finds everything it carries.
+          # A step of a job may hold no Accessibility permission, and the keyboard is unavailable then and the report says
+          # so; what is proven here is that the bundle starts and finds everything it carries. macos-e2e types in it.
           set +e
           dist/macos-native/KeySwitch.app/Contents/MacOS/KeySwitch --diagnose > diagnostics.json
           status=$?
@@ -494,6 +494,50 @@ jobs:
           name: keyswitch-release-macos-${{ matrix.architecture }}
           path: dist/KeySwitch-*-macos-*.zip
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 90 || 14 }}
+
+  macos-e2e:
+    # The image gives its Terminal the Accessibility permission, as a person gives it on a Mac of their own: the program of
+    # the bundle built above is driven by real keys there, in TextEdit and in Chrome.
+    name: The real test on macOS, and the bundle
+    needs: [plan, macos]
+    if: needs.plan.outputs.mode == 'full'
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - name: Toolchain
+        run: packaging/toolchain.sh
+      - uses: actions/download-artifact@v7
+        with:
+          name: keyswitch-release-macos-arm64
+          path: out
+      - name: The bundle in its place
+        run: |
+          mkdir -p dist/macos-native
+          ditto -x -k out/KeySwitch-*-macos-*.zip dist/macos-native
+          test -x dist/macos-native/KeySwitch.app/Contents/MacOS/KeySwitch
+      - name: The Latin and the Russian layout
+        run: swiftc -o "$RUNNER_TEMP/layouts" packaging/e2e-mac-layouts.swift && "$RUNNER_TEMP/layouts"
+      - name: The test, built before the Terminal opens
+        run: cargo test --release -p ks-mac --test e2e_mac --no-run
+      - name: The real test in a Terminal
+        run: |
+          open -a Terminal packaging/e2e-mac.command
+          for _ in $(seq 1 240); do
+            grep -q "== exit" e2e-mac.log 2>/dev/null && break
+            sleep 5
+          done
+          screencapture -x screen.png || true
+          cat e2e-mac.log
+          grep -q "== exit=0" e2e-mac.log
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-e2e
+          path: |
+            e2e-mac.log
+            screen.png
+          retention-days: 14
 
   logcourier:
     name: LogCourier tests (${{ matrix.os }})
@@ -643,7 +687,7 @@ jobs:
     # was cancelled or was skipped leaves it skipped, and nothing is published. The measure itself is named, not only its
     # gate: a test that runs only under coverage and fails leaves the gate green.
     name: Every check of a tag passed
-    needs: [plan, tests, trainer, stable, windows-installer, deb, linux-e2e, macos, logcourier, coverage, coverage-gate]
+    needs: [plan, tests, trainer, stable, windows-installer, deb, linux-e2e, macos, macos-e2e, logcourier, coverage, coverage-gate]
     if: needs.plan.outputs.mode == 'full' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 5

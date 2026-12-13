@@ -20,14 +20,28 @@ pub const MACOS_PERMISSION_POLL_SECONDS: f64 = 1.0;
 pub const MACOS_MAIN_THREAD_WAIT_SECONDS: f64 = 0.25;
 pub const MACOS_TAP_MAIN_THREAD_WAIT_SECONDS: f64 = 0.02;
 pub const MACOS_LAYOUT_SWITCH_WAIT_SECONDS: f64 = 1.0;
+/// How long a copied selection may take to reach the pasteboard, and how often it is looked for. Chrome, VS Code and
+/// Firefox had it there within 0.1 seconds of Cmd+C on macOS 13.
 pub const SELECTION_CLIPBOARD_TIMEOUT_SECONDS: f64 = 1.0;
+pub const SELECTION_CLIPBOARD_POLL_SECONDS: f64 = 0.02;
+/// How long a field that took the writing of its selection and still shows the old one is given to show the new: Chrome with
+/// its accessibility tree on answers that the text was written and leaves the field as it was for good.
+pub const SELECTION_WRITE_CONFIRM_SECONDS: f64 = 0.3;
 /// The user's pasteboard is given back this long after the paste keys.
 pub const MACOS_PASTE_RESTORE_DELAY_SECONDS: f64 = 0.5;
 /// The programs whose window is a terminal, as `localizedName` names them (part of the name, case ignored): Terminal (in
 /// English and Russian), iTerm2, Alacritty, kitty, WezTerm, Ghostty, Warp, Hyper and Tabby. A line feed pasted there runs
-/// the line before it as a command, so the text of an abbreviation of several lines is not put in.
+/// the line before it as a command, so the text of an abbreviation of several lines is not put in; and a selection there is
+/// of text already printed, so its replacement would be pasted into the command line and replace nothing.
 pub const MAC_TERMINAL_APPLICATIONS: [&str; 10] =
     ["terminal", "терминал", "iterm", "alacritty", "kitty", "wezterm", "ghostty", "warp", "hyper", "tabby"];
+/// The type Chromium and Electron keep a page's own data of a copy under, and what VS Code and the editors made of it write
+/// there when nothing was selected and the whole line of the caret was copied instead (`editor.emptySelectionClipboard`).
+/// The data is UTF-16, low byte first.
+pub const CHROMIUM_CUSTOM_DATA_TYPE: &str = "org.chromium.web-custom-data";
+pub const EMPTY_SELECTION_MARK: &str = "\"isFromEmptySelection\":true";
+/// `NSPasteboardTypeFileURL`: what a program puts on the pasteboard for a file copied, with its name as the text.
+pub const FILE_URL_TYPE: &str = "public.file-url";
 
 // -------------------------------------------------------------------------------------- constants/text.py and units.py
 
@@ -42,6 +56,8 @@ pub const CYRILLIC_CODEPOINT_RANGE: (u32, u32) = (0x0400, 0x04FF);
 // Virtual key codes, read from Apple's Events.h. They name physical positions and do not move with the layout, which is
 // what the engine's key codes mean.
 pub const MAC_VK_ANSI_Q: u32 = 0x0C;
+/// `kVK_ANSI_C`, the key Cmd+C copies with.
+pub const MAC_VK_ANSI_C: u32 = 0x08;
 /// `kVK_ANSI_V`, the key Cmd+V pastes with.
 pub const MAC_VK_ANSI_V: u32 = 0x09;
 pub const MAC_VK_KEYPAD_ENTER: u32 = 0x4C;
